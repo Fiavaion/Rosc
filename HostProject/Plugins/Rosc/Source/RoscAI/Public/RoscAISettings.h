@@ -12,7 +12,7 @@
 UENUM()
 enum class ERoscAIBackend : uint8
 {
-	/** Inside the editor, on this machine's graphics card. */
+	/** Inside the editor: on this machine's graphics card on Windows, on its processor on a Mac. */
 	Editor UMETA(DisplayName = "In the Editor"),
 	/** In a helper program on this machine, started by Rosc with the user's Python. */
 	Helper UMETA(DisplayName = "Helper on This Machine"),
@@ -48,13 +48,13 @@ public:
 
 	/**
 	 * The folder model files are kept in, shared by all projects. Left empty, it is Rosc/Models
-	 * in this user's local application data.
+	 * in this user's own settings folder.
 	 */
 	UPROPERTY(config, EditAnywhere, Category = "Picture Jobs", meta = (DisplayName = "Models Folder"))
 	FDirectoryPath ModelsFolder;
 
-	/** The Python the helper is started with: a python.exe that has onnxruntime, numpy and pillow. Left empty, it is "python" as the system finds it. */
-	UPROPERTY(config, EditAnywhere, Category = "Helper on This Machine", meta = (DisplayName = "Python", FilePathFilter = "exe"))
+	/** The Python the helper is started with: one that has onnxruntime, numpy and pillow. Left empty, it is the one the system finds: python on Windows, python3 on a Mac. */
+	UPROPERTY(config, EditAnywhere, Category = "Helper on This Machine", meta = (DisplayName = "Python"))
 	FFilePath HelperPython;
 
 	/** The address of a Rosc AI server on another machine, such as https://render01:8750. */

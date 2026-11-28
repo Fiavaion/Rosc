@@ -304,6 +304,7 @@ bool FRoscAIConsentGateTest::RunTest(const FString& Parameters)
 	// The engine warns of a request that reaches nobody, in words that depend on how it failed.
 	AddExpectedMessagePlain(TEXT("libcurl"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
 	AddExpectedMessagePlain(TEXT("completed with reason"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+	AddExpectedMessagePlain(TEXT("Http request failed"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
 
 	Settings->ServerUrl.Reset();
 	TestFalse(TEXT("With no address there is no server to ask"), Jobs->Submit({ ERoscAITask::Depth, Still }, Error));
@@ -660,11 +661,13 @@ bool FRoscAIModelDownloadTest::RunTest(const FString& Parameters)
 
 		// A file changed on disk afterwards, at the same size, no longer passes.
 		TArray<uint8> Changed;
-		FFileHelper::LoadFileToArray(Changed, *Rosc::AIModelStore::GetFile(State->Model));
-		Changed[5] ^= 0x80;
-		FFileHelper::SaveArrayToFile(Changed, *Rosc::AIModelStore::GetFile(State->Model));
-		TestFalse(TEXT("A file changed afterwards does not"), Rosc::AIModelStore::Verify(State->Model, Error));
-		TestTrue(TEXT("And the reason says to download it again"), Error.ToString().Contains(TEXT("download it again")));
+		if (TestTrue(TEXT("The file that was kept is read"), FFileHelper::LoadFileToArray(Changed, *Rosc::AIModelStore::GetFile(State->Model))))
+		{
+			Changed[5] ^= 0x80;
+			FFileHelper::SaveArrayToFile(Changed, *Rosc::AIModelStore::GetFile(State->Model));
+			TestFalse(TEXT("A file changed afterwards does not"), Rosc::AIModelStore::Verify(State->Model, Error));
+			TestTrue(TEXT("And the reason says to download it again"), Error.ToString().Contains(TEXT("download it again")));
+		}
 
 		IFileManager::Get().DeleteDirectory(*State->Folder, false, true);
 		State->SettingsBefore.PutBack();

@@ -8,6 +8,7 @@
 #include "HAL/PlatformProcess.h"
 #include "Misc/FileHelper.h"
 #include "NNE.h"
+#include "NNERuntimeCPU.h"
 #include "NNERuntimeGPU.h"
 #include "RoscAIModelStore.h"
 #include "RoscAIPictures.h"
@@ -17,11 +18,56 @@
 
 namespace
 {
+	// The engine's ONNX Runtime works on the graphics card through DirectML, which is Windows's. On a Mac it works on the processor.
+#if PLATFORM_MAC
+	using IEditorBackendRuntime = INNERuntimeCPU;
+	const TCHAR* EditorBackendRuntimeName = TEXT("NNERuntimeORTCpu");
+
+	/** The runtime's model and one instance of it to run, or neither when the runtime cannot take the model. */
+	TSharedPtr<UE::NNE::IModelInstanceRunSync> MakeModelInstance(IEditorBackendRuntime& Runtime, UNNEModelData* ModelData, TSharedPtr<void>& OutModel)
+	{
+		const TSharedPtr<UE::NNE::IModelCPU> Model = Runtime.CanCreateModelCPU(ModelData) == UE::NNE::EResultStatus::Ok ? Runtime.CreateModelCPU(ModelData) : nullptr;
+		OutModel = Model;
+		return Model.IsValid() ? Model->CreateModelInstanceCPU() : nullptr;
+	}
+
+	FText GetNoRuntimeText()
+	{
+		return LOCTEXT("NoRuntimeMac", "This editor cannot run models itself: the engine's NNERuntimeORT plugin is not on. Run picture jobs in the helper instead.");
+	}
+
+	/** What the runtime works on, as a message names it. */
+	FText GetRuntimeDeviceText()
+	{
+		return LOCTEXT("DeviceProcessor", "this Mac's processor");
+	}
+#else
+	using IEditorBackendRuntime = INNERuntimeGPU;
 	const TCHAR* EditorBackendRuntimeName = TEXT("NNERuntimeORTDml");
 
-	TWeakInterfacePtr<INNERuntimeGPU> GetEditorBackendRuntime()
+	/** The runtime's model and one instance of it to run, or neither when the runtime cannot take the model. */
+	TSharedPtr<UE::NNE::IModelInstanceRunSync> MakeModelInstance(IEditorBackendRuntime& Runtime, UNNEModelData* ModelData, TSharedPtr<void>& OutModel)
 	{
-		return UE::NNE::GetRuntime<INNERuntimeGPU>(EditorBackendRuntimeName);
+		const TSharedPtr<UE::NNE::IModelGPU> Model = Runtime.CanCreateModelGPU(ModelData) == UE::NNE::EResultStatus::Ok ? Runtime.CreateModelGPU(ModelData) : nullptr;
+		OutModel = Model;
+		return Model.IsValid() ? Model->CreateModelInstanceGPU() : nullptr;
+	}
+
+	FText GetNoRuntimeText()
+	{
+		return LOCTEXT("NoRuntime", "This machine cannot run models in the editor (it needs DirectX 12). Run picture jobs in the helper instead.");
+	}
+
+	/** What the runtime works on, as a message names it. */
+	FText GetRuntimeDeviceText()
+	{
+		return LOCTEXT("DeviceGraphicsCard", "this machine's graphics card");
+	}
+#endif
+
+	TWeakInterfacePtr<IEditorBackendRuntime> GetEditorBackendRuntime()
+	{
+		return UE::NNE::GetRuntime<IEditorBackendRuntime>(EditorBackendRuntimeName);
 	}
 
 	/** One of a model's results, with room for it at the size the model was given its picture. */
@@ -59,7 +105,7 @@ bool FRoscAIEditorBackend::CanRun(ERoscAITask Task, FText& OutWhyNot) const
 	}
 	if (!GetEditorBackendRuntime().IsValid())
 	{
-		OutWhyNot = LOCTEXT("NoRuntime", "This machine cannot run models in the editor (it needs DirectX 12). Run picture jobs in the helper instead.");
+		OutWhyNot = GetNoRuntimeText();
 		return false;
 	}
 	return true;
@@ -126,7 +172,7 @@ FRoscAIOutput FRoscAIEditorBackend::Work(const FRoscAIModel& Model, const FStrin
 		}
 		else if (Output.Error.IsEmpty())
 		{
-			Output.Error = FText::Format(LOCTEXT("RunFailed", "{0} could not be run on this machine's graphics card. The log says why. The helper can run it instead."), FText::FromString(Model.Name));
+			Output.Error = FText::Format(LOCTEXT("RunFailed", "{0} could not be run on {1}. The log says why. The helper can run it instead."), FText::FromString(Model.Name), GetRuntimeDeviceText());
 		}
 	}
 	ReleaseModel();
@@ -163,7 +209,7 @@ bool FRoscAIEditorBackend::LoadModel(const FRoscAIModel& Model, FText& OutError)
 	// The engine's model object is made on the game thread, like any other object. Filling it
 	// and preparing the model for the runtime is done here, off the game thread: for the larger
 	// models that is a tenth of a second or two, a hitch the editor does not need.
-	INNERuntimeGPU* Runtime = nullptr;
+	IEditorBackendRuntime* Runtime = nullptr;
 	TPromise<void> Made;
 	AsyncTask(ENamedThreads::GameThread, [this, &Runtime, &Made]
 	{
@@ -175,18 +221,13 @@ bool FRoscAIEditorBackend::LoadModel(const FRoscAIModel& Model, FText& OutError)
 	if (Runtime != nullptr)
 	{
 		ModelData->Init(TEXT("onnx"), Bytes);
-		if (Runtime->CanCreateModelGPU(ModelData.Get()) == INNERuntimeGPU::ECanCreateModelGPUStatus::Ok)
-		{
-			LoadedModel = Runtime->CreateModelGPU(ModelData.Get());
-		}
+		// Making the instance prepares the model for what it runs on: the slow part of a first run.
+		ModelInstance = MakeModelInstance(*Runtime, ModelData.Get(), LoadedModel);
 	}
 	Bytes.Empty();
-
-	// Making the instance compiles the model for the graphics card: the slow part of a first run.
-	ModelInstance = LoadedModel.IsValid() ? LoadedModel->CreateModelInstanceGPU() : nullptr;
 	if (!ModelInstance.IsValid())
 	{
-		OutError = FText::Format(LOCTEXT("CannotLoad", "{0} could not be loaded on this machine's graphics card. The helper can run it instead."), FText::FromString(Model.Name));
+		OutError = FText::Format(LOCTEXT("CannotLoad", "{0} could not be loaded on {1}. The helper can run it instead."), FText::FromString(Model.Name), GetRuntimeDeviceText());
 		return false;
 	}
 	return true;
@@ -224,7 +265,7 @@ bool FRoscAIEditorBackend::RunModel(const FRoscAIModel& Model, const FImage& Pic
 			return false;
 		}
 	}
-	if (ModelInstance->SetInputTensorShapes(InputShapes) != IModelInstanceGPU::ESetInputTensorShapesStatus::Ok)
+	if (ModelInstance->SetInputTensorShapes(InputShapes) != EResultStatus::Ok)
 	{
 		return false;
 	}
@@ -263,7 +304,7 @@ bool FRoscAIEditorBackend::RunModel(const FRoscAIModel& Model, const FImage& Pic
 		return false;
 	}
 
-	if (ModelInstance->RunSync(InputBindings, OutputBindings) != IModelInstanceGPU::ERunSyncStatus::Ok)
+	if (ModelInstance->RunSync(InputBindings, OutputBindings) != EResultStatus::Ok)
 	{
 		return false;
 	}

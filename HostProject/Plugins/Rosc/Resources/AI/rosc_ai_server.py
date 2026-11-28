@@ -131,6 +131,7 @@ class Models:
         if model["id"] not in self.sessions:
             # One model in memory at a time: they are a few hundred megabytes each.
             self.sessions.clear()
+            # Core ML is left out on purpose: through it these models are slower than on the processor, or do not load (ADR-015).
             wanted = ("CUDAExecutionProvider", "DmlExecutionProvider", "CPUExecutionProvider")
             providers = [name for name in wanted if name in ort.get_available_providers()]
             self.sessions[model["id"]] = ort.InferenceSession(str(self.folder / model["file"]), providers=providers)

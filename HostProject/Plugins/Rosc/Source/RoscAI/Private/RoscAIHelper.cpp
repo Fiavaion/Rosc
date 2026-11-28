@@ -4,6 +4,7 @@
 #include "RoscAIHelper.h"
 
 #include "Async/Async.h"
+#include "HAL/PlatformMisc.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
 #include "RoscAIModelStore.h"
@@ -26,10 +27,38 @@ namespace
 		return FPaths::GetPath(FRoscAIModelList::GetListFile()) / TEXT("rosc_ai_server.py");
 	}
 
+	/**
+	 * The Python the helper is started with when none is chosen. Windows finds "python" by itself.
+	 * A Mac starts a program only by its whole path, so python3 is looked for where a shell would
+	 * find it, then where Homebrew and python.org put it, and last the one that comes with Apple's
+	 * developer tools.
+	 */
+	FString FindSystemPython()
+	{
+#if PLATFORM_MAC
+		const FString AppleFolder = TEXT("/usr/bin");
+		TArray<FString> Folders;
+		FPlatformMisc::GetEnvironmentVariable(TEXT("PATH")).ParseIntoArray(Folders, TEXT(":"));
+		Folders.Remove(AppleFolder);
+		Folders.Append({ TEXT("/opt/homebrew/bin"), TEXT("/usr/local/bin"), AppleFolder });
+		for (const FString& Folder : Folders)
+		{
+			const FString Python = Folder / TEXT("python3");
+			if (FPaths::FileExists(Python))
+			{
+				return Python;
+			}
+		}
+		return TEXT("python3");
+#else
+		return TEXT("python");
+#endif
+	}
+
 	FString GetHelperPython()
 	{
 		const FString& Chosen = GetDefault<URoscAISettings>()->HelperPython.FilePath;
-		return Chosen.IsEmpty() ? FString(TEXT("python")) : FPaths::ConvertRelativePathToFull(Chosen);
+		return Chosen.IsEmpty() ? FindSystemPython() : FPaths::ConvertRelativePathToFull(Chosen);
 	}
 }
 
@@ -157,7 +186,7 @@ void FRoscAIHelper::Launch()
 	Process = FPlatformProcess::CreateProc(*GetHelperPython(), *Arguments, false, true, true, nullptr, 0, nullptr, OutputWrite, InputRead, ErrorWrite);
 	if (!Process.IsValid())
 	{
-		Fail(FText::Format(LOCTEXT("NoPython", "Python could not be started ({0}). Give the python.exe to use under Editor Preferences > Plugins > Rosc AI."), FText::FromString(GetHelperPython())));
+		Fail(FText::Format(LOCTEXT("NoPython", "Python could not be started ({0}). Give the Python to use under Editor Preferences > Plugins > Rosc AI."), FText::FromString(GetHelperPython())));
 		return;
 	}
 	State = EState::Starting;
@@ -196,8 +225,12 @@ bool FRoscAIHelper::Watch(float DeltaTime)
 			{
 				Package.LeftInline(LineEnd);
 			}
-			Fail(FText::Format(LOCTEXT("MissingPackage", "The helper's Python ({0}) has no {1}. Install what the helper needs with: python -m pip install {2}"),
-				FText::FromString(GetHelperPython()), FText::FromString(Package.TrimStartAndEnd()), FText::FromString(HelperPackages)));
+			// The command is one to paste: a path is put in quotes only when it holds a space, as a quoted
+			// program name alone is not a command to every shell.
+			const FString Python = GetHelperPython();
+			Fail(FText::Format(LOCTEXT("MissingPackage", "The helper's Python ({0}) has no {1}. Install what the helper needs with: {2} -m pip install {3}"),
+				FText::FromString(Python), FText::FromString(Package.TrimStartAndEnd()),
+				FText::FromString(Python.Contains(TEXT(" ")) ? FString::Printf(TEXT("\"%s\""), *Python) : Python), FText::FromString(HelperPackages)));
 		}
 		else
 		{

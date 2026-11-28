@@ -579,7 +579,11 @@ void SRoscAITab::RebuildPictures()
 			} });
 	}
 	Add(FRoscStyle::RowPadding, MakeChoiceRow(LOCTEXT("RunOnLabel", "Run on"),
+#if PLATFORM_MAC
+		LOCTEXT("RunOnToolTipMac", "Where picture jobs are run. In the editor: on this Mac's processor. Helper on this machine: in a Python program Rosc starts. Server elsewhere: on a machine you or your studio run; the picture is sent there."),
+#else
 		LOCTEXT("RunOnToolTip", "Where picture jobs are run. In the editor: on this machine's graphics card. Helper on this machine: in a Python program Rosc starts, for machines the editor cannot run models on. Server elsewhere: on a machine you or your studio run; the picture is sent there."),
+#endif
 		TAttribute<FText>::CreateLambda([] { return GetAIBackendName(GetAISettings().Backend); }), MoveTemp(Backends), !bWorking));
 
 	if (PicturesKey.Backend == ERoscAIBackend::Helper)
@@ -717,7 +721,11 @@ void SRoscAITab::RebuildPictures()
 		AddJob(ERoscAITask::Depth, LOCTEXT("DepthButton", "Depth Map"),
 			LOCTEXT("DepthToolTip", "Depth map: a grey picture of how near things are in the picture, near being bright. It is relative depth, not distances."));
 		AddJob(ERoscAITask::Matte, LOCTEXT("MatteButton", "Matte"),
+#if PLATFORM_MAC
+			LOCTEXT("MatteToolTipMac", "Matte: a grey picture that is white where the picture's subject is. It is the heaviest of the three jobs: allow some seconds for it."));
+#else
 			LOCTEXT("MatteToolTip", "Matte: a grey picture that is white where the picture's subject is. It is heavy work for a graphics card: run in the editor, the viewport can stand still for ten seconds or more while the matte is made."));
+#endif
 		AddJob(ERoscAITask::FocalLength, LOCTEXT("EstimateLensButton", "Estimate Lens"),
 			LOCTEXT("EstimateLensToolTip", "Estimate lens: work out the field of view the picture was taken with, and the lens of this camera's kit that matches it. It is an estimate; check it against the picture."));
 		Add(FRoscStyle::ButtonRowPadding, Jobs);

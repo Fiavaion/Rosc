@@ -12,13 +12,13 @@
 
 namespace UE::NNE
 {
-	class IModelGPU;
-	class IModelInstanceGPU;
+	class IModelInstanceRunSync;
 }
 
 /**
- * Runs models inside the editor through the engine's neural network runtime (ONNX Runtime on
- * DirectML). The work is done on a thread of its own, so the editor stays live (ADR-006).
+ * Runs models inside the editor through the engine's neural network runtime: ONNX Runtime, on
+ * the graphics card through DirectML on Windows and on the processor on a Mac (ADR-015). The
+ * work is done on a thread of its own, so the editor stays live (ADR-006).
  */
 class FRoscAIEditorBackend : public IRoscAIBackend
 {
@@ -42,10 +42,10 @@ private:
 
 	/** The whole of a job, on the worker thread. */
 	FRoscAIOutput Work(const FRoscAIModel& Model, const FString& PictureFile);
-	/** Brings the model into memory, checked against its hash and compiled for the graphics card. */
+	/** Brings the model into memory, checked against its hash and made ready for the runtime. */
 	bool LoadModel(const FRoscAIModel& Model, FText& OutError);
 	bool RunModel(const FRoscAIModel& Model, const FImage& Picture, FRoscAIOutput& Output);
-	/** Gives back the memory the model holds, on the graphics card and off it. */
+	/** Gives back the memory the model holds, on the graphics card where it is there and off it. */
 	void ReleaseModel();
 
 	/**
@@ -55,8 +55,9 @@ private:
 	 * waits for it.
 	 */
 	TStrongObjectPtr<UNNEModelData> ModelData;
-	TSharedPtr<UE::NNE::IModelGPU> LoadedModel;
-	TSharedPtr<UE::NNE::IModelInstanceGPU> ModelInstance;
+	/** The runtime's model, of the kind this platform's runtime makes, kept for as long as its instance. */
+	TSharedPtr<void> LoadedModel;
+	TSharedPtr<UE::NNE::IModelInstanceRunSync> ModelInstance;
 
 	TFuture<void> Worker;
 	std::atomic<EStage> Stage = EStage::Reading;
