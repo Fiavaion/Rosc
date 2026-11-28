@@ -19,37 +19,43 @@
 			"Name": "RoscCore",
 			"Type": "Runtime",
 			"LoadingPhase": "Default",
-			"PlatformAllowList": [ "Win64" ]
+			"PlatformAllowList": [ "Win64", "Mac" ]
 		},
 		{
 			"Name": "RoscRuntime",
 			"Type": "Runtime",
 			"LoadingPhase": "Default",
-			"PlatformAllowList": [ "Win64" ]
+			"PlatformAllowList": [ "Win64", "Mac" ]
 		},
 		{
 			"Name": "RoscMonitor",
 			"Type": "Editor",
 			"LoadingPhase": "PostConfigInit",
-			"PlatformAllowList": [ "Win64" ]
+			"PlatformAllowList": [ "Win64", "Mac" ]
 		},
 		{
 			"Name": "RoscRender",
 			"Type": "Editor",
 			"LoadingPhase": "Default",
-			"PlatformAllowList": [ "Win64" ]
+			"PlatformAllowList": [ "Win64", "Mac" ]
+		},
+		{
+			"Name": "RoscRenderMac",
+			"Type": "Editor",
+			"LoadingPhase": "Default",
+			"PlatformAllowList": [ "Mac" ]
 		},
 		{
 			"Name": "RoscAI",
 			"Type": "Editor",
 			"LoadingPhase": "Default",
-			"PlatformAllowList": [ "Win64" ]
+			"PlatformAllowList": [ "Win64", "Mac" ]
 		},
 		{
 			"Name": "RoscEditor",
 			"Type": "Editor",
 			"LoadingPhase": "Default",
-			"PlatformAllowList": [ "Win64" ]
+			"PlatformAllowList": [ "Win64", "Mac" ]
 		}
 	],
 	"Plugins": [
@@ -67,7 +73,8 @@
 		},
 		{
 			"Name": "AppleProResMedia",
-			"Enabled": true
+			"Enabled": true,
+			"TargetAllowList": [ "Editor" ]
 		},
 		{
 			"Name": "SequencerScripting",
