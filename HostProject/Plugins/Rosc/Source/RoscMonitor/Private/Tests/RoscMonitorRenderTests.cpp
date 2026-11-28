@@ -164,6 +164,30 @@ namespace
 		return FMath::Abs(A.R - B.R) <= Tolerance && FMath::Abs(A.G - B.G) <= Tolerance && FMath::Abs(A.B - B.B) <= Tolerance;
 	}
 
+	/** The scope level most of an area of a picture reads: the tone mapper's dither puts single pixels a level or two off it. */
+	int32 FindCommonestLevel(const TArray<FColor>& Pixels, const FIntRect& Area)
+	{
+		TArray<int32> Counts;
+		Counts.SetNumZeroed(FRoscMonitorViewExtension::ScopeLevels);
+		for (int32 Y = Area.Min.Y; Y < Area.Max.Y; ++Y)
+		{
+			for (int32 X = Area.Min.X; X < Area.Max.X; ++X)
+			{
+				const int32 Level = FMath::FloorToInt32(Rosc::Monitor::GetSignalPercent(PixelAt(Pixels, FIntPoint(X, Y))) / 100.0f * FRoscMonitorViewExtension::ScopeLevels);
+				++Counts[FMath::Min(Level, FRoscMonitorViewExtension::ScopeLevels - 1)];
+			}
+		}
+		int32 Commonest = 0;
+		for (int32 Level = 1; Level < Counts.Num(); ++Level)
+		{
+			if (Counts[Level] > Counts[Commonest])
+			{
+				Commonest = Level;
+			}
+		}
+		return Commonest;
+	}
+
 	FString Describe(const FColor& Colour)
 	{
 		return FString::Printf(TEXT("(%d, %d, %d)"), Colour.R, Colour.G, Colour.B);
@@ -279,7 +303,7 @@ bool FRoscMonitorPictureTest::RunTest(const FString& Parameters)
 		Settings.bHistogram = true;
 		const TArray<FColor> Picture = Stage.Shoot(Settings);
 		const FRoscScopeLayout Layout = GetScopeLayout(StagePictureSize, true, true);
-		const int32 GreyLevel = FMath::FloorToInt32(GetSignalPercent(PlainGrey) / 100.0f * FRoscMonitorViewExtension::ScopeLevels);
+		const int32 GreyLevel = FindCommonestLevel(Plain, FIntRect(GreyCardCentre - 40, GreyCardCentre + 40));
 
 		// Waveform: the middle column of the picture holds the grey card, so the trace is lit at the card's level.
 		const int32 WaveformX = Layout.Waveform.Min.X + Layout.Waveform.Width() / 2;

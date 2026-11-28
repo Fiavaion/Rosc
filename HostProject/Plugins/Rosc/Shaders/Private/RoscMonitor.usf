@@ -18,8 +18,10 @@ float GetSignal(float3 DisplayedColour)
 
 #if COMPUTESHADER
 
-RWTexture2D<uint> RWWaveformTexture;
-RWTexture2D<uint> RWHistogramTexture;
+// Counts are kept in buffers, not textures: Metal adds atomically to a buffer only.
+// The waveform's count for a column and level is at Level * ROSC_SCOPE_COLUMNS + Column.
+RWStructuredBuffer<uint> RWWaveformCounts;
+RWStructuredBuffer<uint> RWHistogramCounts;
 int2 ViewMin;
 int2 ViewSize;
 int SampleStep;
@@ -37,8 +39,8 @@ void ScopeCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	const float Signal = GetSignal(SceneColorTexture.Load(int3(ViewMin + Pixel, 0)).rgb);
 	const uint Level = min(uint(Signal * ROSC_SCOPE_LEVELS), uint(ROSC_SCOPE_LEVELS - 1));
 	const uint Column = uint(Pixel.x) * ROSC_SCOPE_COLUMNS / uint(ViewSize.x);
-	InterlockedAdd(RWWaveformTexture[uint2(Column, Level)], 1u);
-	InterlockedAdd(RWHistogramTexture[uint2(Level, 0)], 1u);
+	InterlockedAdd(RWWaveformCounts[Level * ROSC_SCOPE_COLUMNS + Column], 1u);
+	InterlockedAdd(RWHistogramCounts[Level], 1u);
 }
 
 #endif
@@ -67,8 +69,8 @@ float GetSignalAt(float2 UV)
 
 #if ROSC_SCOPES
 
-Texture2D<uint> WaveformTexture;
-Texture2D<uint> HistogramTexture;
+StructuredBuffer<uint> WaveformCounts;
+StructuredBuffer<uint> HistogramCounts;
 // Left, top, right, bottom in picture pixels. All zero when the scope is off.
 float4 WaveformRect;
 float4 HistogramRect;
@@ -102,7 +104,7 @@ float3 DrawScopes(float3 Picture, float2 Pixel)
 		uint Count = 0;
 		for (int LevelOffset = 0; LevelOffset < LevelCount; ++LevelOffset)
 		{
-			Count = max(Count, WaveformTexture.Load(int3(Column, clamp(FirstLevel + LevelOffset, 0, ROSC_SCOPE_LEVELS - 1), 0)));
+			Count = max(Count, WaveformCounts[clamp(FirstLevel + LevelOffset, 0, ROSC_SCOPE_LEVELS - 1) * ROSC_SCOPE_COLUMNS + Column]);
 		}
 
 		const float Trace = saturate(sqrt(Count * WaveformScale));
@@ -121,7 +123,7 @@ float3 DrawScopes(float3 Picture, float2 Pixel)
 		uint Count = 0;
 		for (int LevelOffset = 0; LevelOffset < LevelCount; ++LevelOffset)
 		{
-			Count = max(Count, HistogramTexture.Load(int3(clamp(FirstLevel + LevelOffset, 0, ROSC_SCOPE_LEVELS - 1), 0, 0)));
+			Count = max(Count, HistogramCounts[clamp(FirstLevel + LevelOffset, 0, ROSC_SCOPE_LEVELS - 1)]);
 		}
 
 		const float BarHeight = saturate(sqrt(Count * HistogramScale));

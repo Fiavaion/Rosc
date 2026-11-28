@@ -51,8 +51,8 @@ namespace
 			SHADER_PARAMETER(FIntPoint, ViewMin)
 			SHADER_PARAMETER(FIntPoint, ViewSize)
 			SHADER_PARAMETER(int32, SampleStep)
-			SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWWaveformTexture)
-			SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWHistogramTexture)
+			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWWaveformCounts)
+			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWHistogramCounts)
 		END_SHADER_PARAMETER_STRUCT()
 
 		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -88,8 +88,8 @@ namespace
 			SHADER_PARAMETER(float, ZebraLevel)
 			SHADER_PARAMETER(FVector3f, PeakingColour)
 			SHADER_PARAMETER(float, PeakingThreshold)
-			SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, WaveformTexture)
-			SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, HistogramTexture)
+			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, WaveformCounts)
+			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, HistogramCounts)
 			SHADER_PARAMETER(FVector4f, WaveformRect)
 			SHADER_PARAMETER(FVector4f, HistogramRect)
 			SHADER_PARAMETER(float, WaveformScale)
@@ -152,12 +152,25 @@ namespace
 			return FIntPoint(ToPixels(Width), ToPixels(Height));
 		}
 
-		/** The canvas encodes what it is given for the display, so a colour goes in decoded and lands as chosen. */
+		/**
+		 * The canvas encodes what it is given for the display, so a colour goes in decoded and lands
+		 * as chosen. It encodes as sRGB, but on a Mac as a plain 2.2 gamma (the engine's
+		 * ApplyGammaCorrection), so the colour is decoded the same way.
+		 */
+		static FLinearColor DecodeForCanvas(const FColor& Colour)
+		{
+#if PLATFORM_MAC
+			return FLinearColor::FromPow22Color(Colour);
+#else
+			return FLinearColor(Colour);
+#endif
+		}
+
 		void Fill(const FIntRect& Rect, const FColor& Colour) const
 		{
 			if (Rect.Width() > 0 && Rect.Height() > 0)
 			{
-				Canvas.DrawTile(Rect.Min.X / Scale, Rect.Min.Y / Scale, Rect.Width() / Scale, Rect.Height() / Scale, 0.0f, 0.0f, 1.0f, 1.0f, FLinearColor(Colour));
+				Canvas.DrawTile(Rect.Min.X / Scale, Rect.Min.Y / Scale, Rect.Width() / Scale, Rect.Height() / Scale, 0.0f, 0.0f, 1.0f, 1.0f, DecodeForCanvas(Colour));
 			}
 		}
 
@@ -290,14 +303,12 @@ FScreenPassTexture FRoscMonitorViewExtension::AddPicturePass_RenderThread(FRDGBu
 
 	if (bScopes)
 	{
-		const FRDGTextureRef WaveformTexture = GraphBuilder.CreateTexture(
-			FRDGTextureDesc::Create2D(FIntPoint(ScopeColumns, ScopeLevels), PF_R32_UINT, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV),
-			TEXT("RoscMonitor.Waveform"));
-		const FRDGTextureRef HistogramTexture = GraphBuilder.CreateTexture(
-			FRDGTextureDesc::Create2D(FIntPoint(ScopeLevels, 1), PF_R32_UINT, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV),
-			TEXT("RoscMonitor.Histogram"));
-		const FRDGTextureUAVRef WaveformUAV = GraphBuilder.CreateUAV(WaveformTexture);
-		const FRDGTextureUAVRef HistogramUAV = GraphBuilder.CreateUAV(HistogramTexture);
+		const FRDGBufferRef WaveformCounts = GraphBuilder.CreateBuffer(
+			FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), ScopeColumns * ScopeLevels), TEXT("RoscMonitor.Waveform"));
+		const FRDGBufferRef HistogramCounts = GraphBuilder.CreateBuffer(
+			FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), ScopeLevels), TEXT("RoscMonitor.Histogram"));
+		const FRDGBufferUAVRef WaveformUAV = GraphBuilder.CreateUAV(WaveformCounts);
+		const FRDGBufferUAVRef HistogramUAV = GraphBuilder.CreateUAV(HistogramCounts);
 		AddClearUAVPass(GraphBuilder, WaveformUAV, 0u);
 		AddClearUAVPass(GraphBuilder, HistogramUAV, 0u);
 
@@ -312,8 +323,8 @@ FScreenPassTexture FRoscMonitorViewExtension::AddPicturePass_RenderThread(FRDGBu
 		ScopeParameters->ViewMin = SceneColor.ViewRect.Min;
 		ScopeParameters->ViewSize = ViewSize;
 		ScopeParameters->SampleStep = SampleStep;
-		ScopeParameters->RWWaveformTexture = WaveformUAV;
-		ScopeParameters->RWHistogramTexture = HistogramUAV;
+		ScopeParameters->RWWaveformCounts = WaveformUAV;
+		ScopeParameters->RWHistogramCounts = HistogramUAV;
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
 			RDG_EVENT_NAME("RoscMonitor.Scopes"),
@@ -322,8 +333,8 @@ FScreenPassTexture FRoscMonitorViewExtension::AddPicturePass_RenderThread(FRDGBu
 			FComputeShaderUtils::GetGroupCount(SampleCount, 8));
 
 		const float TotalSamples = static_cast<float>(SampleCount.X) * SampleCount.Y;
-		PictureParameters->WaveformTexture = WaveformTexture;
-		PictureParameters->HistogramTexture = HistogramTexture;
+		PictureParameters->WaveformCounts = GraphBuilder.CreateSRV(WaveformCounts);
+		PictureParameters->HistogramCounts = GraphBuilder.CreateSRV(HistogramCounts);
 		PictureParameters->WaveformRect = ToShaderRect(ScopeLayout.Waveform);
 		PictureParameters->HistogramRect = ToShaderRect(ScopeLayout.Histogram);
 		PictureParameters->WaveformScale = ScopeGain * ScopeColumns / TotalSamples;

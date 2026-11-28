@@ -204,8 +204,17 @@ bool FRoscMonitorViewportTest::RunTest(const FString& Parameters)
 	// Game view hides the grid and gizmos, which the editor draws over the picture after the monitor tools.
 	const bool bWasGameView = ViewportClient->IsInGameView();
 	ViewportClient->SetGameView(true);
+	// The colours are checked on a viewport drawn pixel for pixel. Left to itself the editor may draw a viewport that
+	// is not live at fewer pixels (91 % on the Mac this was found on) and enlarge the picture after the tools are
+	// drawn on it, which softens their lines.
+	const bool bWasPreviewingSize = ViewportClient->IsPreviewingScreenPercentage();
+	const int32 PreviewSizeBefore = ViewportClient->GetPreviewScreenPercentage();
+	ViewportClient->SetPreviewingScreenPercentage(true);
+	ViewportClient->SetPreviewScreenPercentage(100);
 	ON_SCOPE_EXIT
 	{
+		ViewportClient->SetPreviewScreenPercentage(PreviewSizeBefore);
+		ViewportClient->SetPreviewingScreenPercentage(bWasPreviewingSize);
 		ViewportClient->SetGameView(bWasGameView);
 	};
 
