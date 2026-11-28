@@ -78,10 +78,10 @@ namespace
 		return false;
 	}
 
-	/** A control by its kind and the line of code that made it. */
+	/** A control by its kind, the line of code that made it and the words on it. */
 	FString DescribeControl(const SWidget& Control)
 	{
-		return Control.ToString();
+		return FString::Printf(TEXT("%s \"%s\""), *Control.ToString(), *Rosc::WidgetTests::GetShownText(const_cast<SWidget&>(Control).AsShared()).Replace(TEXT("\n"), TEXT(" / ")));
 	}
 
 	/**
@@ -284,6 +284,10 @@ bool FRoscKeyboardTest::RunTest(const FString& Parameters)
 		AddInfo(TEXT("Skipped: walking the panel in a window needs a renderer (tools/test.ps1 -Rendering)."));
 		return true;
 	}
+#if PLATFORM_MAC
+	// The test's window is not on a screen, so macOS has no window to give a text box's typing to, and the engine says so each time one takes the focus.
+	AddExpectedMessagePlain(TEXT("LogMacTextInputMethodSystem"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, -1);
+#endif
 
 	UWorld* World = GEditor->GetEditorWorldContext().World();
 	ACineCameraActor* Camera = Rosc::CameraEditing::SpawnCamera(World, FTransform(FVector(0.0, 0.0, 160.0)));

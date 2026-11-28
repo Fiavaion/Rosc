@@ -19,10 +19,9 @@ FRoscCameraTarget::FRoscCameraTarget()
 		// Nothing selected: start on the first camera in the level, if there is one.
 		if (const UWorld* World = GEditor->GetEditorWorldContext().World())
 		{
-			for (TActorIterator<ACineCameraActor> It(World); It; ++It)
+			if (const TActorIterator<ACineCameraActor> It(World); It)
 			{
 				Camera = *It;
-				break;
 			}
 		}
 	}

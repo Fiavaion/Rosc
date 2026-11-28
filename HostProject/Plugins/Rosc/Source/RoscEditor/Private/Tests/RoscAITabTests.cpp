@@ -20,23 +20,29 @@
 #include "RoscShotPlan.h"
 #include "RoscWidgets.h"
 #include "Tests/RoscWidgetTestUtils.h"
+#include "UObject/UnrealType.h"
+#include "Widgets/IToolTip.h"
 #include "Widgets/Text/STextBlock.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
 namespace
 {
-	/** Every line of text a widget shows, one after the other. */
-	void CollectAITabText(const TSharedRef<SWidget>& Widget, FString& OutText)
+	/** Every line of text a widget shows, one after the other, and with bWithToolTips every tooltip under it. */
+	void CollectAITabText(const TSharedRef<SWidget>& Widget, FString& OutText, const bool bWithToolTips = false)
 	{
 		if (Widget->GetType() == FName("STextBlock"))
 		{
 			OutText += StaticCastSharedRef<STextBlock>(Widget)->GetText().ToString() + LINE_TERMINATOR;
 		}
+		if (const TSharedPtr<IToolTip> ToolTip = Widget->GetToolTip(); bWithToolTips && ToolTip.IsValid())
+		{
+			CollectAITabText(ToolTip->GetContentWidget(), OutText);
+		}
 		FChildren* Children = Widget->GetAllChildren();
 		for (int32 Index = 0; Index < Children->Num(); ++Index)
 		{
-			CollectAITabText(Children->GetChildAt(Index), OutText);
+			CollectAITabText(Children->GetChildAt(Index), OutText, bWithToolTips);
 		}
 	}
 
@@ -94,6 +100,48 @@ bool FRoscAITabTest::RunTest(const FString& Parameters)
 	const FString OnDolly = ReadAITabText(*Tab, 2.0);
 	TestTrue(TEXT("The plan is still shown"), OnDolly.Contains(TEXT("A slow push forward.")));
 	TestFalse(TEXT("On a dolly the push forward is part of the move, and the warning has gone"), OnDolly.Contains(LeftOut));
+	return true;
+}
+
+/**
+ * The words are the platform's own (ADR-015): folders open in Finder on a Mac and in Explorer on
+ * Windows, and nothing the AI tab shows, says in a tooltip or names in its settings on a Mac is
+ * a thing only Windows has.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRoscPlatformWordsTest, "Rosc.Editor.PlatformWords", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FRoscPlatformWordsTest::RunTest(const FString& Parameters)
+{
+#if PLATFORM_MAC
+	const TCHAR* FileManager = TEXT("Show in Finder");
+	const TArray<const TCHAR*> NotHere = { TEXT("Explorer"), TEXT("python.exe"), TEXT("DirectX") };
+#else
+	const TCHAR* FileManager = TEXT("Show in Explorer");
+	const TArray<const TCHAR*> NotHere = { TEXT("Finder") };
+#endif
+
+	const TSharedRef<SRoscAITab> Tab = SNew(SRoscAITab, MakeShared<FRoscCameraTarget>());
+	Tab->Tick(FGeometry(), 1.0, 0.0f);
+	FString Words;
+	CollectAITabText(Tab, Words, true);
+	TestTrue(*FString::Printf(TEXT("The AI tab has \"%s\""), FileManager), Words.Contains(FileManager));
+	TestTrue(TEXT("The tab's tooltips are read too"), Words.Contains(TEXT("Where picture jobs are run.")));
+
+	for (TFieldIterator<FProperty> Property(URoscAISettings::StaticClass()); Property; ++Property)
+	{
+		Words += Property->GetDisplayNameText().ToString() + LINE_TERMINATOR + Property->GetToolTipText().ToString() + LINE_TERMINATOR;
+	}
+	const UEnum* Backends = StaticEnum<ERoscAIBackend>();
+	for (int32 Index = 0; Index < Backends->NumEnums(); ++Index)
+	{
+		Words += Backends->GetDisplayNameTextByIndex(Index).ToString() + LINE_TERMINATOR + Backends->GetToolTipTextByIndex(Index).ToString() + LINE_TERMINATOR;
+	}
+	TestTrue(TEXT("The settings' own words are read too"), Words.Contains(TEXT("onnxruntime, numpy and pillow")));
+
+	for (const TCHAR* Word : NotHere)
+	{
+		TestFalse(*FString::Printf(TEXT("Nothing in the AI tab or its settings says \"%s\" on this platform"), Word), Words.Contains(Word));
+	}
 	return true;
 }
 

@@ -351,7 +351,8 @@ bool FRoscCamServerTest::RunTest(const FString& Parameters)
 
 	// Another program on the port: the server says so instead of starting.
 	{
-		FSocket* Squatter = FTcpSocketBuilder(TEXT("RoscCam test squatter")).BoundToEndpoint(FIPv4Endpoint(FIPv4Address::Any, Rosc::Cam::ServerPort)).Listening(1).Build();
+		// On a Mac the port is still held by the connections of the test before this one, and only a shared socket can have it.
+		FSocket* Squatter = FTcpSocketBuilder(TEXT("RoscCam test squatter")).AsReusable(PLATFORM_MAC != 0).BoundToEndpoint(FIPv4Endpoint(FIPv4Address::Any, Rosc::Cam::ServerPort)).Listening(1).Build();
 		if (TestNotNull(TEXT("The test can take the port"), Squatter))
 		{
 			Error = FText::GetEmpty();

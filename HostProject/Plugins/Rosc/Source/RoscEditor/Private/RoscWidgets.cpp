@@ -9,6 +9,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProcess.h"
 #include "IDesktopPlatform.h"
 #include "Input/DragAndDrop.h"
@@ -428,15 +429,15 @@ namespace
 			}
 			if (!Path.IsEmpty() && FPaths::IsRelative(Path))
 			{
-				Notify(LOCTEXT("PathNotWhole", "Give the whole path, from its drive on."), false);
+				Notify(LOCTEXT("PathNotWhole", "Give the whole path, from the drive or the first slash on."), false);
 				return;
 			}
 			ChoosePath(Path);
 		};
 
 		const FText BoxToolTip = FText::Format(bFolder
-			? LOCTEXT("FolderBoxToolTip", "{0} Browse picks it, or drag a folder here from Explorer.")
-			: LOCTEXT("FileBoxToolTip", "{0} Browse picks it, or drag the file here from Explorer."), ToolTip);
+			? LOCTEXT("FolderBoxToolTip", "{0} Browse picks it, or drag a folder here from {1}.")
+			: LOCTEXT("FileBoxToolTip", "{0} Browse picks it, or drag the file here from {1}."), ToolTip, FPlatformMisc::GetFileManagerName());
 
 		return SNew(SVerticalBox)
 			+ SVerticalBox::Slot()
@@ -475,7 +476,7 @@ namespace
 						.Text_Lambda([GetPath] { return FText::FromString(GetPath()); })
 						.OnTextCommitted_Lambda([Choose](const FText& Text, ETextCommit::Type CommitType)
 						{
-							// Escape gives up what was typed. A path copied in Explorer comes in quotes.
+							// Escape gives up what was typed. A path copied in Windows Explorer comes in quotes.
 							if (CommitType != ETextCommit::OnCleared)
 							{
 								Choose(Text.ToString().TrimStartAndEnd().TrimQuotes());
@@ -522,8 +523,8 @@ namespace
 				]
 				+ SWrapBox::Slot()
 				[
-					MakeButton(LOCTEXT("ShowInExplorerButton", "Show in Explorer"),
-						bFolder ? LOCTEXT("ShowFolderToolTip", "Open this folder in Explorer.") : LOCTEXT("ShowFileToolTip", "Open the folder this file is in, in Explorer."),
+					MakeButton(FText::Format(LOCTEXT("ShowInFileManagerButton", "Show in {0}"), FPlatformMisc::GetFileManagerName()),
+						FText::Format(bFolder ? LOCTEXT("ShowFolderToolTip", "Open this folder in {0}.") : LOCTEXT("ShowFileToolTip", "Open the folder this file is in, in {0}."), FPlatformMisc::GetFileManagerName()),
 						FOnClicked::CreateLambda([bFolder, GetPath]
 						{
 							const FString Path = GetPath();

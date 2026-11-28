@@ -99,7 +99,7 @@ namespace Rosc::Widgets
 	TSharedRef<INumericTypeInterface<float>> MakeDistanceInterface();
 
 	/**
-	 * A box holding a folder's whole path, with Browse and Show in Explorer under it. A folder
+	 * A box holding a folder's whole path, with Browse and Show in Explorer (Finder on a Mac) under it. A folder
 	 * dragged from Explorer can be dropped on the box. The box shows the folder in use. What the
 	 * user types, picks or drops is handed to ChooseFolder when it is a whole path and not the
 	 * folder already in use; an empty path asks for the folder the project keeps for the purpose.

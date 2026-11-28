@@ -72,6 +72,28 @@ namespace
 		}
 	}
 
+	/** The socket devices connect to, or null when the port cannot be had. Shared lets it be bound over a port another socket made this way holds. */
+	FSocket* MakeListenSocket(const bool bShared)
+	{
+		return FTcpSocketBuilder(TEXT("RoscCam server"))
+			.AsNonBlocking()
+			.AsReusable(bShared)
+			.BoundToEndpoint(FIPv4Endpoint(FIPv4Address::Any, Rosc::Cam::ServerPort))
+			.Listening(2)
+			.WithSendBufferSize(1024 * 1024);
+	}
+
+#if PLATFORM_MAC
+	/** Whether a program on this machine is listening on the server's port. */
+	bool IsServerPortAnswered()
+	{
+		FSocket* Probe = FTcpSocketBuilder(TEXT("RoscCam port probe")).AsBlocking();
+		const bool bAnswered = Probe != nullptr && Probe->Connect(*FIPv4Endpoint(FIPv4Address::InternalLoopback, Rosc::Cam::ServerPort).ToInternetAddr());
+		DestroySocket(Probe);
+		return bAnswered;
+	}
+#endif
+
 	TSharedPtr<FJsonObject> ParseJson(const FString& Json)
 	{
 		TSharedPtr<FJsonObject> Object;
@@ -248,13 +270,16 @@ bool URoscCamServer::Start(ACineCameraActor* InCamera, FText& OutError)
 		return true;
 	}
 
-	ListenSocket = FTcpSocketBuilder(TEXT("RoscCam server"))
-		.AsNonBlocking()
-		// Not shared, so a second editor is told the port is taken instead of taking it over.
-		.AsReusable(false)
-		.BoundToEndpoint(FIPv4Endpoint(FIPv4Address::Any, Rosc::Cam::ServerPort))
-		.Listening(2)
-		.WithSendBufferSize(1024 * 1024);
+	// Not shared, so a second editor is told the port is taken instead of taking it over.
+	ListenSocket = MakeListenSocket(false);
+#if PLATFORM_MAC
+	// macOS keeps a port for half a minute after the server has closed a device's connection, with nobody
+	// listening on it. A port that no program answers on is taken back; one that answers is another program's.
+	if (ListenSocket == nullptr && !IsServerPortAnswered())
+	{
+		ListenSocket = MakeListenSocket(true);
+	}
+#endif
 	if (ListenSocket == nullptr)
 	{
 		OutError = FText::Format(LOCTEXT("PortTaken", "RoscCam could not listen on port {0}: another program, or another editor running RoscCam, has it. Stop that one and start again."),

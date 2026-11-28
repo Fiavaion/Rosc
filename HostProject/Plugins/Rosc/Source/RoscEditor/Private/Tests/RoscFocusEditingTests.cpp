@@ -150,6 +150,8 @@ bool FRoscFocusPullTest::RunTest(const FString& Parameters)
 			}
 			TestEqual(TEXT("The first click focuses on the wall's face"), GetFocusDistance(Camera), 690.0f, 1.0f);
 			EndPickFocus();
+			// On a Mac the click also selects the wall, and a selected actor that is destroyed is warned of when the selection is next emptied.
+			GEditor->SelectNone(false, true, false);
 			World->EditorDestroyActor(Wall, false);
 			View.SetViewLocation(ViewLocationBefore);
 			View.SetViewRotation(ViewRotationBefore);
