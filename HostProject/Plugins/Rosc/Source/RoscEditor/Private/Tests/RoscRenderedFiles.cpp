@@ -411,19 +411,19 @@ TArray<FString> Rosc::RenderedFiles::GetExrLayers(const FExrHeader& Header)
 	return Layers;
 }
 
-int32 Rosc::RenderedFiles::CountMovFrames(const FString& Filename)
+bool Rosc::RenderedFiles::ReadMovVideo(const FString& Filename, FMovVideo& OutVideo)
 {
 	const TUniquePtr<FArchive> File(IFileManager::Get().CreateFileReader(*Filename));
 	if (!File.IsValid())
 	{
-		return -1;
+		return false;
 	}
 
 	const TArray<FMovAtom> Top = ReadMovAtoms(*File, 0, File->TotalSize());
 	const FMovAtom* Movie = FindMovAtom(Top, "moov");
 	if (Movie == nullptr)
 	{
-		return -1;
+		return false;
 	}
 	for (const FMovAtom& Track : ReadMovAtoms(*File, Movie->Start, Movie->End))
 	{
@@ -431,33 +431,63 @@ int32 Rosc::RenderedFiles::CountMovFrames(const FString& Filename)
 		{
 			continue;
 		}
-		const FMovAtom* Media = FindMovAtom(ReadMovAtoms(*File, Track.Start, Track.End), "mdia");
-		const FMovAtom* MediaInfo = Media != nullptr ? FindMovAtom(ReadMovAtoms(*File, Media->Start, Media->End), "minf") : nullptr;
-		if (MediaInfo == nullptr)
+		const TArray<FMovAtom> TrackAtoms = ReadMovAtoms(*File, Track.Start, Track.End);
+		const FMovAtom* TrackHeader = FindMovAtom(TrackAtoms, "tkhd");
+		const FMovAtom* Media = FindMovAtom(TrackAtoms, "mdia");
+		const TArray<FMovAtom> MediaAtoms = Media != nullptr ? ReadMovAtoms(*File, Media->Start, Media->End) : TArray<FMovAtom>();
+		const FMovAtom* MediaHeader = FindMovAtom(MediaAtoms, "mdhd");
+		const FMovAtom* MediaInfo = FindMovAtom(MediaAtoms, "minf");
+		if (TrackHeader == nullptr || MediaHeader == nullptr || MediaInfo == nullptr)
 		{
 			continue;
 		}
 		// The video track is the one with a video media header.
 		const TArray<FMovAtom> InfoAtoms = ReadMovAtoms(*File, MediaInfo->Start, MediaInfo->End);
 		const FMovAtom* SampleTable = FindMovAtom(InfoAtoms, "stbl");
-		if (FindMovAtom(InfoAtoms, "vmhd") == nullptr || SampleTable == nullptr)
+		const FMovAtom* SampleSizes = SampleTable != nullptr ? FindMovAtom(ReadMovAtoms(*File, SampleTable->Start, SampleTable->End), "stsz") : nullptr;
+		if (FindMovAtom(InfoAtoms, "vmhd") == nullptr || SampleSizes == nullptr)
 		{
 			continue;
 		}
-		if (const FMovAtom* SampleSizes = FindMovAtom(ReadMovAtoms(*File, SampleTable->Start, SampleTable->End), "stsz"))
+
+		OutVideo = FMovVideo();
+		// Version and flags, the size all samples share, then how many samples there are.
+		File->Seek(SampleSizes->Start + 8);
+		OutVideo.FrameCount = static_cast<int32>(ReadUInt32BigEndian(*File));
+		// A track header ends with the width and the height, each in 65536ths of a pixel.
+		File->Seek(TrackHeader->End - 8);
+		OutVideo.Size.X = static_cast<int32>(ReadUInt32BigEndian(*File) >> 16);
+		OutVideo.Size.Y = static_cast<int32>(ReadUInt32BigEndian(*File) >> 16);
+		// A media header: its version, two dates, the ticks in a second and how many ticks the track lasts. Version 1 keeps the dates and the length in 64 bits.
+		File->Seek(MediaHeader->Start);
+		const bool bLongNumbers = (ReadUInt32BigEndian(*File) >> 24) == 1;
+		File->Seek(MediaHeader->Start + (bLongNumbers ? 20 : 12));
+		const double TicksPerSecond = ReadUInt32BigEndian(*File);
+		uint64 Ticks = ReadUInt32BigEndian(*File);
+		if (bLongNumbers)
 		{
-			// Version and flags, the size all samples share, then how many samples there are.
-			File->Seek(SampleSizes->Start + 8);
-			return static_cast<int32>(ReadUInt32BigEndian(*File));
+			Ticks = (Ticks << 32) | ReadUInt32BigEndian(*File);
 		}
+		OutVideo.FramesPerSecond = Ticks > 0 ? OutVideo.FrameCount * TicksPerSecond / static_cast<double>(Ticks) : 0.0;
+		return true;
 	}
-	return -1;
+	return false;
+}
+
+int32 Rosc::RenderedFiles::CountMovFrames(const FString& Filename)
+{
+	FMovVideo Video;
+	return ReadMovVideo(Filename, Video) ? Video.FrameCount : -1;
 }
 
 void Rosc::RenderedFiles::ExpectRenderLogNoise(FAutomationTestBase& Test)
 {
 	Test.AddExpectedError(TEXT("Cannot resolve version number without a valid evaluated graph"), EAutomationExpectedErrorFlags::Contains, 0);
 	Test.AddExpectedError(TEXT("Script call stack"), EAutomationExpectedErrorFlags::Contains, 0);
+#if PLATFORM_MAC
+	// On a Mac the engine's check of the room on the disk warns each time the file it asks about is not written yet.
+	Test.AddExpectedMessagePlain(TEXT("Unable to statfs"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+#endif
 }
 
 #endif

@@ -414,7 +414,8 @@ namespace
 			const TArray<FString> Layers = GetExrLayers(Header);
 			Test.AddInfo(FString::Printf(TEXT("%s: %d x %d, layers: %s"), *Version, Header.Size.X, Header.Size.Y, *FString::Join(Layers, TEXT(" | "))));
 			Test.TestEqual(*FString::Printf(TEXT("%s: the frame is the whole recording format"), *Version), Header.Size, FIntPoint(1920, 1080));
-			for (const TCHAR* Layer : { TEXT("FinalImage"), TEXT("Deferred_depth"), TEXT("Deferred_normal"), TEXT("Deferred_motion") })
+			Test.TestTrue(*FString::Printf(TEXT("%s: the frame has the picture's own layer"), *Version), Layers.Contains(Rosc::RenderedFiles::ExrPictureLayer));
+			for (const TCHAR* Layer : { TEXT("Deferred_depth"), TEXT("Deferred_normal"), TEXT("Deferred_motion") })
 			{
 				Test.TestTrue(*FString::Printf(TEXT("%s: the frame has the layer %s"), *Version, Layer), Layers.Contains(Layer));
 			}
@@ -425,7 +426,7 @@ namespace
 			Test.TestEqual(*FString::Printf(TEXT("%s: the frame says which colour space it is in"), *Version), Header.Text.FindRef(TEXT("rosc/colourSpace")), FString(TEXT("Linear Rec.709 (sRGB)")));
 		}
 		const FString LookAtName = FString::Printf(TEXT("deliver-vfx-v%03d.png"), State.Delivery.Version);
-		if (Test.TestTrue(*FString::Printf(TEXT("%s: a frame's picture is read"), *Version), LoadRenderedLayer(FrameFile, TEXT("FinalImage"), *LookAtName, OutPicture)))
+		if (Test.TestTrue(*FString::Printf(TEXT("%s: a frame's picture is read"), *Version), LoadRenderedLayer(FrameFile, Rosc::RenderedFiles::ExrPictureLayer, *LookAtName, OutPicture)))
 		{
 			Test.TestTrue(*FString::Printf(TEXT("%s: the picture is not empty"), *Version), MeasureBandBrightness(OutPicture, 0.0, 1.0) > 0.01);
 		}
@@ -552,7 +553,7 @@ bool FRoscDeliverRenderTwoShotsTest::RunTest(const FString& Parameters)
 			FImage Depth;
 			if (TestTrue(TEXT("The slate frame's burn-in layer is read"), LoadRenderedLayer(ExrFiles[0], TEXT("BurnIn"), TEXT("deliver-spike-slate.png"), Slate))
 				&& TestTrue(TEXT("A picture frame's burn-in layer is read"), LoadRenderedLayer(ExrFiles[3], TEXT("BurnIn"), TEXT("deliver-spike-burn-in.png"), BurnIn))
-				&& TestTrue(TEXT("A picture frame is read"), LoadRenderedLayer(ExrFiles[3], TEXT("FinalImage"), TEXT("deliver-spike-picture.png"), Picture))
+				&& TestTrue(TEXT("A picture frame is read"), LoadRenderedLayer(ExrFiles[3], Rosc::RenderedFiles::ExrPictureLayer, TEXT("deliver-spike-picture.png"), Picture))
 				&& TestTrue(TEXT("A picture frame's depth is read"), LoadRenderedLayer(ExrFiles[3], TEXT("Deferred_depth"), TEXT("deliver-spike-depth.png"), Depth)))
 			{
 				const double SlateMiddle = MeasureBandCover(Slate, 0.45, 0.55);
@@ -822,7 +823,8 @@ bool FRoscDeliverIntentsTest::RunTest(const FString& Parameters)
 		}
 		return true;
 	};
-	const auto CheckMovies = [this, State](const TCHAR* IntentToken, int32 Frames, const ANSICHAR* Codec, const TCHAR* Extension = TEXT(".mov"))
+	// A size is given for the movies whose size the delivery chooses: those are read for their size and their frame rate too.
+	const auto CheckMovies = [this, State](const TCHAR* IntentToken, int32 Frames, const ANSICHAR* Codec, const TCHAR* Extension = TEXT(".mov"), FIntPoint Size = FIntPoint::ZeroValue)
 	{
 		const FRoscRenderResult& Result = GEditor->GetEditorSubsystem<URoscRenderSubsystem>()->GetLastResult();
 		TestTrue(*FString::Printf(TEXT("%hs: the render succeeded"), Codec), Result.bSuccess);
@@ -835,7 +837,14 @@ bool FRoscDeliverIntentsTest::RunTest(const FString& Parameters)
 			if (TestTrue(*FString::Printf(TEXT("%s is written"), *Movie), IFileManager::Get().FileExists(*Movie)))
 			{
 				AddInfo(FString::Printf(TEXT("%s: %lld bytes"), *Movie, IFileManager::Get().FileSize(*Movie)));
-				TestEqual(*FString::Printf(TEXT("%s plays the right number of frames"), *Movie), Rosc::RenderedFiles::CountMovFrames(Movie), Frames);
+				Rosc::RenderedFiles::FMovVideo Video;
+				TestTrue(*FString::Printf(TEXT("%s has a video track"), *Movie), Rosc::RenderedFiles::ReadMovVideo(Movie, Video));
+				TestEqual(*FString::Printf(TEXT("%s plays the right number of frames"), *Movie), Video.FrameCount, Frames);
+				if (Size != FIntPoint::ZeroValue)
+				{
+					TestEqual(*FString::Printf(TEXT("%s is the size of its delivery"), *Movie), Video.Size, Size);
+					TestEqual(*FString::Printf(TEXT("%s plays at the sequence's 24 frames a second"), *Movie), Video.FramesPerSecond, 24.0, 0.05);
+				}
 				TestTrue(*FString::Printf(TEXT("%s is in the codec %hs"), *Movie, Codec), FileHoldsText(Movie, Codec));
 			}
 		}
@@ -846,7 +855,8 @@ bool FRoscDeliverIntentsTest::RunTest(const FString& Parameters)
 	// Draft: a small H.264 movie, the shot and nothing else.
 	Stages.Add({ [Start] { return Start(ERoscDeliverIntent::Draft); }, [this, State, CheckMovies]
 	{
-		CheckMovies(TEXT("draft"), DeliverTestShotFrames, "avc1", TEXT(".mp4"));
+		// Half the review size, which for this 2.39:1 delivery is 1920 x 804.
+		CheckMovies(TEXT("draft"), DeliverTestShotFrames, "avc1", TEXT(".mp4"), FIntPoint(960, 402));
 		TestTrue(TEXT("Drafts go in the Draft folder of the sequence's deliveries"), FPaths::IsSamePath(State->Delivery.Directory, State->OutputDirectory / State->CreatedSequences[0]->GetName() / TEXT("Draft")));
 	} });
 
@@ -899,7 +909,7 @@ bool FRoscDeliverIntentsTest::RunTest(const FString& Parameters)
 	// YouTube: H.264 in an MP4 file, clean.
 	Stages.Add({ [Start] { return Start(ERoscDeliverIntent::YouTube); }, [CheckMovies]
 	{
-		CheckMovies(TEXT("youtube"), DeliverTestShotFrames, "avc1", TEXT(".mp4"));
+		CheckMovies(TEXT("youtube"), DeliverTestShotFrames, "avc1", TEXT(".mp4"), FIntPoint(1920, 804));
 	} });
 
 	// DCP source: ProRes 4444 in the cinema's frame, clean.

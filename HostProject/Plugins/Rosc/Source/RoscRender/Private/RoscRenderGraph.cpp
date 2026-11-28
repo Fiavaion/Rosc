@@ -26,7 +26,19 @@ namespace
 	// header brings a third-party library with it (OpenEXR) are found by path.
 	const TCHAR* const LayeredExrNodeClassPath = TEXT("/Script/MovieRenderPipelineRenderPasses.MovieGraphImageSequenceOutputNode_MultiLayerEXR");
 	const TCHAR* const ProResNodeClassPath = TEXT("/Script/AppleProResMedia.MovieGraphAppleProResNode");
+	// The engine's MP4 node writes on Windows only; on a Mac the node is Rosc's own, which always averages its bit rate.
+#if PLATFORM_MAC
+	const TCHAR* const Mp4NodeClassPath = TEXT("/Script/RoscRenderMac.RoscMovieGraphMp4Node");
+	constexpr bool bMp4NodeHasRateControl = false;
+	// The engine's writer of an OpenEXR file in parts brings the editor down on a Mac once there are more
+	// than four layers (it moves the parts' headers in memory, which the Mac's C++ library does not allow:
+	// LESSON-API-029). There the layers go in a file of one part, named by their channels.
+	constexpr bool bLayeredExrInParts = false;
+#else
 	const TCHAR* const Mp4NodeClassPath = TEXT("/Script/MovieRenderPipelineMP4Encoder.MovieGraphMP4EncoderNode");
+	constexpr bool bMp4NodeHasRateControl = true;
+	constexpr bool bLayeredExrInParts = true;
+#endif
 	const TCHAR* const ObjectIdNodeClassPath = TEXT("/Script/MoviePipelineMaskRenderPass.MovieGraphObjectIdNode");
 	// The engine's own pass materials, as its render pass nodes name them.
 	const TCHAR* const WorldDepthMaterialPath = TEXT("/MovieRenderPipeline/Materials/MovieRenderQueue_WorldDepth.MovieRenderQueue_WorldDepth");
@@ -190,7 +202,8 @@ UMovieGraphConfig* Rosc::RenderGraph::Build(const FRoscRenderSpec& Spec, UObject
 	{
 		File = Cast<UMovieGraphFileOutputNode>(CreateNodeByPath(Graph, LayeredExrNodeClassPath));
 		// Packed a row at a time without loss: what compositing programs read fastest.
-		if (File == nullptr || !SetNodeProperty(File, TEXT("Compression"), TEXT("ZIPS")) || !SetNodeProperty(File, TEXT("LosslessCompression"), TEXT("ZIPS")))
+		if (File == nullptr || !SetNodeProperty(File, TEXT("Compression"), TEXT("ZIPS")) || !SetNodeProperty(File, TEXT("LosslessCompression"), TEXT("ZIPS"))
+			|| !SetNodeProperty(File, TEXT("bMultipart"), bLayeredExrInParts ? TEXT("true") : TEXT("false")))
 		{
 			OutError = LOCTEXT("NoLayeredExr", "OpenEXR files with layers could not be set up: this version of the engine names them differently.");
 			return nullptr;
@@ -200,7 +213,7 @@ UMovieGraphConfig* Rosc::RenderGraph::Build(const FRoscRenderSpec& Spec, UObject
 	else if (Spec.Format == ERoscRenderFormat::H264Mp4)
 	{
 		File = Cast<UMovieGraphFileOutputNode>(CreateNodeByPath(Graph, Mp4NodeClassPath));
-		if (File == nullptr || !SetNodeProperty(File, TEXT("EncodingRateControl"), TEXT("VariableBitRate"))
+		if (File == nullptr || (bMp4NodeHasRateControl && !SetNodeProperty(File, TEXT("EncodingRateControl"), TEXT("VariableBitRate")))
 			|| !SetNodeProperty(File, TEXT("AverageBitrateInMbps"), FString::SanitizeFloat(Spec.VideoBitrateMbps)))
 		{
 			OutError = LOCTEXT("NoMp4", "MP4 movies could not be set up: this version of the engine names its H.264 writer differently.");

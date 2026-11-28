@@ -28,6 +28,16 @@ namespace Rosc::RenderedFiles
 		int32 PartCount = 0;
 	};
 
+	/**
+	 * The layer that is the picture itself. The engine names it in a file in parts; in a file of
+	 * one part, which is how a Mac writes its layers, the picture is the channels with no layer name.
+	 */
+#if PLATFORM_MAC
+	inline const TCHAR* const ExrPictureLayer = TEXT("");
+#else
+	inline const TCHAR* const ExrPictureLayer = TEXT("FinalImage");
+#endif
+
 	/** False when the file is not there or is not an OpenEXR file. */
 	bool ReadExrHeader(const FString& Filename, FExrHeader& OutHeader);
 
@@ -41,7 +51,20 @@ namespace Rosc::RenderedFiles
 	 */
 	bool ReadExrLayer(const FString& Filename, const FString& Layer, FImage& OutPicture);
 
-	/** How many pictures the video track of a QuickTime file holds, or -1 when the file is not there or has none. */
+	/** What the video track of a QuickTime or MP4 file says of itself. */
+	struct FMovVideo
+	{
+		int32 FrameCount = 0;
+		/** The size the pictures are shown at, in pixels. */
+		FIntPoint Size = FIntPoint::ZeroValue;
+		/** The pictures over the time the track says it lasts. */
+		double FramesPerSecond = 0.0;
+	};
+
+	/** False when the file is not there or has no video track. */
+	bool ReadMovVideo(const FString& Filename, FMovVideo& OutVideo);
+
+	/** How many pictures the video track of a QuickTime or MP4 file holds, or -1 when the file is not there or has none. */
 	int32 CountMovFrames(const FString& Filename);
 
 	/**

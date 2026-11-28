@@ -132,7 +132,7 @@ namespace
 		const APlayerController* Player = PlayWorld != nullptr ? PlayWorld->GetFirstPlayerController() : nullptr;
 		if (Player != nullptr && Cast<ACineCameraActor>(Player->GetViewTarget()) != nullptr)
 		{
-			for (TActorIterator<ALevelSequenceActor> It(PlayWorld); It; ++It)
+			if (const TActorIterator<ALevelSequenceActor> It(PlayWorld); It)
 			{
 				return It->GetSequencePlayer()->GetCurrentTime().Time.FloorToFrame().Value;
 			}
@@ -240,7 +240,8 @@ namespace
 		{
 			const TArray<FString> Layers = GetExrLayers(Header);
 			Test.AddInfo(FString::Printf(TEXT("VFX handoff: %s, %d x %d, layers: %s"), *Result.Files[0], Header.Size.X, Header.Size.Y, *FString::Join(Layers, TEXT(" | "))));
-			for (const TCHAR* Layer : { TEXT("FinalImage"), TEXT("Deferred_depth"), TEXT("Deferred_normal"), TEXT("Deferred_motion") })
+			Test.TestTrue(TEXT("VFX handoff: the frame has the picture's own layer"), Layers.Contains(Rosc::RenderedFiles::ExrPictureLayer));
+			for (const TCHAR* Layer : { TEXT("Deferred_depth"), TEXT("Deferred_normal"), TEXT("Deferred_motion") })
 			{
 				Test.TestTrue(*FString::Printf(TEXT("VFX handoff: the frame has the layer %s"), Layer), Layers.Contains(Layer));
 			}
@@ -291,8 +292,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRoscSmokeFullShotTest, "Rosc.Smoke.FullShot", 
 bool FRoscSmokeFullShotTest::RunTest(const FString& Parameters)
 {
 	using namespace Rosc::DeliverEditing;
-
-	Rosc::RenderedFiles::ExpectRenderLogNoise(*this);
 
 	const TSharedRef<FSmokeState> State = MakeShared<FSmokeState>();
 	State->MonitorBefore = URoscMonitorSubsystem::Get()->GetSettings();
@@ -422,6 +421,7 @@ bool FRoscSmokeFullShotTest::RunTest(const FString& Parameters)
 		CleanUpSmokeTest(*this, *State);
 		return true;
 	}
+	Rosc::RenderedFiles::ExpectRenderLogNoise(*this);
 
 	// Monitor: exposure and focus judged through the camera.
 	CheckSmokeMonitor(*this, Camera);
