@@ -864,25 +864,47 @@ bool FRoscCamDeviceTest::RunTest(const FString& Parameters)
 		{
 			return Fail(TEXT("The screen grab could not be read."));
 		}
-		// The app draws the picture as large as it fits left of its controls (railWidth, 248 dp).
+		// The app draws the picture as large as it fits left of its controls (railWidth, 248 dp), in the
+		// camera's shape (a 3:2 sensor sends 960 x 640). It keeps the picture clear of a screen's cut-out
+		// or round corners on the left, and some devices keep as much again clear right of the controls.
+		// How much is the device's to say, so the picture is looked for at each such inset.
 		const double PixelsPerDp = FCString::Atod(*Density) / 160.0;
-		const double AreaWidth = Grab.SizeX - 248.0 * PixelsPerDp;
-		// The picture has the camera's shape (a 3:2 sensor sends 960 x 640).
 		const double Aspect = Run->Camera->GetCineCameraComponent()->AspectRatio;
-		const double Width = FMath::Min(AreaWidth, Grab.SizeY * Aspect);
-		const double Height = Width / Aspect;
-		const FIntRect Picture(FMath::RoundToInt32((AreaWidth - Width) / 2.0), FMath::RoundToInt32((Grab.SizeY - Height) / 2.0),
-			FMath::RoundToInt32((AreaWidth + Width) / 2.0), FMath::RoundToInt32((Grab.SizeY + Height) / 2.0));
-		AddInfo(FString::Printf(TEXT("Screen %d x %d at %s dpi; the picture is at %s"), Grab.SizeX, Grab.SizeY, *Density.TrimStartAndEnd(), *Picture.ToString()));
+		const auto PictureAt = [&Grab, PixelsPerDp, Aspect](int32 Left, int32 Right)
+		{
+			const double AreaWidth = Grab.SizeX - 248.0 * PixelsPerDp - Left - Right;
+			const double Width = FMath::Min(AreaWidth, Grab.SizeY * Aspect);
+			const double Height = Width / Aspect;
+			return FIntRect(FMath::RoundToInt32(Left + (AreaWidth - Width) / 2.0), FMath::RoundToInt32((Grab.SizeY - Height) / 2.0),
+				FMath::RoundToInt32(Left + (AreaWidth + Width) / 2.0), FMath::RoundToInt32((Grab.SizeY + Height) / 2.0));
+		};
 
 		FRoscStoryboardFrame Storyboard;
-		if (TestTrue(TEXT("Grid sizes fit"), Picture.Width() > 64 && Picture.Height() > 32 && Picture.Max.X <= Grab.SizeX && Picture.Max.Y <= Grab.SizeY)
-			&& TestTrue(TEXT("The storyboard picture of the camera is taken"), Rosc::ShotEditing::TakeStoryboardPicture(*Run->Camera, Storyboard)))
+		if (TestTrue(TEXT("The storyboard picture of the camera is taken"), Rosc::ShotEditing::TakeStoryboardPicture(*Run->Camera, Storyboard)))
 		{
-			const TArray<double> OnDevice = GridBrightness(Grab, Picture, 8, 4);
 			const TArray<double> Seen = GridBrightness(Storyboard.Jpeg, 8, 4);
-			const double Largest = LargestDifference(OnDevice, Seen);
+			FIntRect Picture;
+			double Largest = TNumericLimits<double>::Max();
+			const int32 Step = FMath::Max(Grab.SizeX / 400, 1);
+			for (int32 Inset = 0; Inset <= Grab.SizeX / 8; Inset += Step)
+			{
+				for (const int32 Right : { 0, Inset })
+				{
+					const FIntRect Candidate = PictureAt(Inset, Right);
+					if (Candidate.Width() <= 64 || Candidate.Height() <= 32 || Candidate.Max.X > Grab.SizeX || Candidate.Max.Y > Grab.SizeY)
+					{
+						continue;
+					}
+					const double Difference = LargestDifference(GridBrightness(Grab, Candidate, 8, 4), Seen);
+					if (Difference < Largest)
+					{
+						Largest = Difference;
+						Picture = Candidate;
+					}
+				}
+			}
 			const double Spread = FMath::Max(Seen) - FMath::Min(Seen);
+			AddInfo(FString::Printf(TEXT("Screen %d x %d at %s dpi; the picture is at %s"), Grab.SizeX, Grab.SizeY, *Density.TrimStartAndEnd(), *Picture.ToString()));
 			AddInfo(FString::Printf(TEXT("On the device the picture differs from the camera's view by %.1f of 255 at most; the view's own cells spread over %.1f."), Largest, Spread));
 			TestTrue(TEXT("The camera's view has something in it to match"), Spread > 20.0);
 			TestTrue(TEXT("The device's screen shows the camera's picture"), Largest < 25.0);

@@ -64,9 +64,8 @@ if ($onMac) {
 	$find = { (& xcrun simctl list devices available -j | ConvertFrom-Json).devices.PSObject.Properties.Value | ForEach-Object { $_ } | Where-Object { $_.name -eq $name } | Select-Object -First 1 }
 	$simulator = & $find
 	if (-not $simulator) {
-		# A Simulator of this project's own, so that another project's tests do not meet its state. An
-		# iPhone with no cut-out in its screen: the picture then fills the screen left of the controls,
-		# where the editor's test looks for it.
+		# A Simulator of this project's own, so that another project's tests do not meet its state:
+		# the smallest iPhone, where the controls have least room.
 		$model = "com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation"
 		$runtime = (& xcrun simctl list runtimes available -j | ConvertFrom-Json).runtimes |
 			Where-Object { $_.platform -eq "iOS" -and ($_.supportedDeviceTypes.identifier -contains $model) } |

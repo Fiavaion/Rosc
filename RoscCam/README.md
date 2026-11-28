@@ -49,9 +49,9 @@ as it is. To put RoscCam on your own iPhone or iPad:
 3. Connect the device, choose it at the top of the window, and press Run. The first time, the device
    asks you to trust the developer, under Settings > General > VPN & Device Management.
 
-The app asks for the local network (to reach the editor) and, on a Steadicam, handheld rig or drone,
-for the camera (ARKit tracks where the device is carried; nothing the camera sees is shown, kept or
-sent). It does not list the editors on the network on a real device: iOS lets an app hear their
+The app asks for the local network (to reach the editor) and, when it first pairs, for the camera
+(ARKit tracks where the device is carried, which a Steadicam, handheld rig or drone follows; nothing
+the camera sees is shown, kept or sent). It does not list the editors on the network on a real device: iOS lets an app hear their
 announcements only with Apple's multicast networking entitlement, which Apple gives on request to a
 paid developer account and which this project does not have. Type the address the Grip tab shows.
 
@@ -67,6 +67,8 @@ paid developer account and which this project does not have. Type the address th
   after running the iOS side's own tests (`ios/RunnerTests`). The Simulator has no motion sensors,
   so a debug build takes the turn from the script by a Darwin notification (`ios/Runner/Motion.swift`
   lists them). The script makes a Simulator of its own, "RoscCam Tests", the first time.
+- The editor's test looks for the picture left of the controls at each inset a screen's cut-out or
+  round corners could give, so either script can use a device with a cut-out.
 - What only a real device shows is not covered by either: the rotation from its sensors, the
   position from ARCore or ARKit, and the network prompts.
 
@@ -94,5 +96,6 @@ The same three channels as on Android:
 
 The app is held in landscape with the top of the device to the left, as on Android. Flutter calls
 that hold `landscapeLeft` on Android and `landscapeRight` on iOS (`cameraHold` in `lib/main.dart`),
-and `Info.plist` allows that one way round. An iPhone keeps to it. An iPad shows an app whichever way
-it is held, so the operator holds it so.
+and `Info.plist` allows that one way round. An iPhone keeps to it. An iPad on iPadOS 26 or later does
+not (seen on the iPadOS 26.5 Simulator): it shows an app whichever way it is held, so the operator
+holds it so.

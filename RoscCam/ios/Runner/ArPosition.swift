@@ -71,6 +71,12 @@ final class ArPosition: NSObject, FlutterStreamHandler, ARSessionDelegate {
     wasTracked = false
   }
 
+  func sessionWasInterrupted(_ session: ARSession) {
+    // The app put behind another, or the camera taken for a while: no position until ARKit tracks again.
+    sink?(Self.untracked)
+    wasTracked = false
+  }
+
   /// ARKit's world is y up; the rotation's is z up, with a heading of its own. Both are level, so
   /// they differ by a quarter turn about x and a turn about the vertical, which is measured on
   /// every frame from the two rotations of the device. ARKit gives the rotation of its camera,

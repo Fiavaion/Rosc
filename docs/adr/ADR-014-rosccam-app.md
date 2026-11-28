@@ -83,7 +83,8 @@ broadcast) in place of the sensor's, and the sensor itself is a hand check on a 
   from ARKit. It is tested as Android is, on the iOS Simulator against a headless editor, with the
   turn sent by a Darwin notification in a debug build. What differs from Android:
   - Flutter's name for the protocol's hold (top of the device to the left) is `landscapeLeft` on
-    Android and `landscapeRight` on iOS. An iPad no longer lets an app fix the way it is held.
+    Android and `landscapeRight` on iOS. An iPad on iPadOS 26 or later does not keep an app to the
+    one way round its `Info.plist` allows (seen on the iPadOS 26.5 Simulator).
   - On a real device the app does not hear the editors' announcements: that needs Apple's multicast
     networking entitlement, given on request to a paid account. The address is typed in.
   - ARKit gives the rotation of its camera, not of the device, so the position's heading is worked
