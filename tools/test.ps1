@@ -1,5 +1,6 @@
 # Runs Rosc automation tests in a headless editor and prints pass/fail counts.
-# Usage: powershell -File tools/test.ps1 [-Filter Rosc.Core.Optics] [-Rendering] [-EditorArgs "..."] [-Project path	o.uproject]
+# Usage: powershell -File tools/test.ps1 [-Filter Rosc.Core.Optics] [-Rendering] [-EditorArgs "..."] [-Project path\to.uproject]
+#        (on a Mac: pwsh -File ...)
 #   -Rendering   start the editor with a real GPU device (needed by tests that render frames).
 #   -EditorArgs  more arguments for the editor's command line.
 #   -Project     run in another project than the host project (tools/package.ps1 uses this).
@@ -12,19 +13,21 @@ param(
 	[string]$Project = ""
 )
 
-$ueRoot = if ($env:UE_ROOT) { $env:UE_ROOT } else { "D:\Program Files\Epic Games\UE_5.8" }
-$repo = Split-Path -Parent $PSScriptRoot
-$uproject = if ($Project) { $Project } else { Join-Path $repo "HostProject\RoscHost.uproject" }
-$logDir = Join-Path $repo ".scratch\logs"
-$reportDir = Join-Path $repo ".scratch\test-report"
+. (Join-Path $PSScriptRoot "platform.ps1")
+$uproject = if ($Project) { $Project } else { Join-RepoPath "HostProject" "RoscHost.uproject" }
+$logDir = Join-RepoPath ".scratch" "logs"
+$reportDir = Join-RepoPath ".scratch" "test-report"
 New-Item -ItemType Directory -Force $logDir | Out-Null
 if (Test-Path $reportDir) { Remove-Item -Recurse -Force $reportDir }
 $log = Join-Path $logDir "test.log"
 
-$editor = Join-Path $ueRoot "Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
 $rhi = if ($Rendering) { "-RenderOffscreen" } else { "-nullrhi" }
 $execCmds = "Automation RunTests $Filter; Quit"
-cmd /c "`"$editor`" `"$uproject`" -ExecCmds=`"$execCmds`" -TestExit=`"Automation Test Queue Empty`" -ReportExportPath=`"$reportDir`" -unattended -nopause -nosplash -nosound $rhi $EditorArgs -stdout -FullStdOutLogOutput > `"$log`" 2>&1"
+# On a Mac an editor that crashes starts the engine's crash reporter, which is handed the editor's open
+# network ports and can keep them (and a processor core) for good: the next run then cannot serve its
+# test files. A test editor sends no crash report; the crash is in the log.
+$noCrashReporter = if ($onMac) { "`"-ini:EditorSettings:[/Script/UnrealEd.CrashReportsPrivacySettings]:bSendUnattendedBugReports=False`"" } else { "" }
+Invoke-Logged $ueEditorCmd "`"$uproject`" -ExecCmds=`"$execCmds`" -TestExit=`"Automation Test Queue Empty`" -ReportExportPath=`"$reportDir`" -unattended -nopause -nosplash -nosound $rhi $noCrashReporter $EditorArgs -stdout -FullStdOutLogOutput" $log | Out-Null
 
 $reportFile = Join-Path $reportDir "index.json"
 if (-not (Test-Path $reportFile)) {

@@ -1,0 +1,38 @@
+Rosc for Unreal Engine on a Mac
+===============================
+
+Rosc is a camera department inside the Unreal Editor: camera, grip, focus, monitor,
+shots, deliver and optional AI. It is free and open source (Apache-2.0).
+
+This copy is built for Unreal Engine 5.8 on a Mac with Apple silicon. It does not run on
+an Intel Mac.
+
+To put it in a project
+----------------------
+1. Close the Unreal Editor.
+2. Open your project's folder in Finder. If it has no "Plugins" folder, make one.
+3. Drag the "Rosc" folder from this window into "Plugins", so that you have
+   <YourProject>/Plugins/Rosc/Rosc.uplugin.
+4. Let macOS load it (see below). This is needed once for each copy you put in a project.
+5. Open the project, then the panel from Window > Cinematics > Rosc.
+
+Letting macOS load it
+---------------------
+This download is not signed with an Apple developer certificate yet. macOS marks whatever
+comes out of a downloaded disk image, and without that signature it will not let the Unreal
+Editor open Rosc's libraries: the editor stops while it starts, and macOS says that a file
+whose name begins with "libUnrealEditor-Rosc" was not opened.
+
+To take the download mark off the Rosc folder, open Terminal (in Applications > Utilities)
+and run this, with your project's folder in place of <YourProject>:
+
+    xattr -dr com.apple.quarantine <YourProject>/Plugins/Rosc
+
+You need not type the folder: type the command as far as "quarantine" and a space, then
+drag the Rosc folder from Finder into the Terminal window and press Return. The command
+changes nothing but that mark, and only on the Rosc folder.
+
+The user guide is in Rosc/Docs/UserGuide.html. Open it in a browser, or press the ?
+button in the panel.
+
+Source, releases and issues: https://github.com/Fiavaion/Rosc
