@@ -82,11 +82,21 @@ namespace
 
 		void SendMotion(const FQuat& Rotation)
 		{
-			Rosc::Cam::FMotion Motion;
-			Motion.Seconds = FPlatformTime::Seconds();
-			Motion.Rotation = Rotation;
 			TArray<uint8> Bytes;
-			Rosc::Cam::AppendMessage(Bytes, EMessage::Motion, Rosc::Cam::WriteMotion(Motion));
+			AppendMotion(Bytes, Rotation);
+			SendBytes(Bytes);
+		}
+
+		/**
+		 * A hold and a control in one write, so that the editor takes both in the same turn. Sent as two,
+		 * the second can come a turn late (the connection holds a small write back until the one before
+		 * it is acknowledged), and the editor has by then moved the head to the hold.
+		 */
+		void SendMotionWithControl(const FQuat& Rotation, const FString& Json)
+		{
+			TArray<uint8> Bytes;
+			AppendMotion(Bytes, Rotation);
+			Rosc::Cam::AppendMessage(Bytes, EMessage::Control, Json);
 			SendBytes(Bytes);
 		}
 
@@ -151,6 +161,14 @@ namespace
 		bool IsClosed() const { return bClosed; }
 
 	private:
+		static void AppendMotion(TArray<uint8>& Bytes, const FQuat& Rotation)
+		{
+			Rosc::Cam::FMotion Motion;
+			Motion.Seconds = FPlatformTime::Seconds();
+			Motion.Rotation = Rotation;
+			Rosc::Cam::AppendMessage(Bytes, EMessage::Motion, Rosc::Cam::WriteMotion(Motion));
+		}
+
 		void SendBytes(const TArray<uint8>& Bytes)
 		{
 			int32 Sent = 0;
@@ -495,8 +513,8 @@ bool FRoscCamServerTest::RunTest(const FString& Parameters)
 	}
 
 	// The operator turns round and presses Zero: the head stays, and turns on from the new hold.
-	Phone.SendMotion(Held(120.0, 10.0));
-	TestTrue(TEXT("Zero from the device is done"), IsOk(Control(*Server, Phone, TEXT("{\"action\":\"zero\"}"))));
+	Phone.SendMotionWithControl(Held(120.0, 10.0), TEXT("{\"action\":\"zero\"}"));
+	TestTrue(TEXT("Zero from the device is done"), WaitFor(*Server, Phone, EMessage::Result, Body) && IsOk(ToJson(Body)));
 	Pump(*Server, Phone);
 	TestEqual(TEXT("After Zero, the new hold does not move the head"), Rig->GetPose().Pan, Before.Pan + 30.0, 0.01);
 	Phone.SendMotion(Held(130.0, 10.0));
