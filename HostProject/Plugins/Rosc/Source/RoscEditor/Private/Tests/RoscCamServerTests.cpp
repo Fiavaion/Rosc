@@ -735,7 +735,7 @@ bool FRoscCamPictureTest::RunTest(const FString& Parameters)
 }
 
 /**
- * The RoscCam app itself, on the Android emulator, against this editor: tools/test-rosccam.ps1
+ * The RoscCam app itself, on the Android emulator or the iOS Simulator, against this editor: tools/test-rosccam.ps1
  * starts the app and this test with -RoscCamDevice=<folder>, and the two take turns through files
  * in that folder. The app connects and pairs with the code this test writes; the script turns the
  * device 30° right, and the support pans by the same amount; then the script grabs the device's
@@ -748,7 +748,7 @@ bool FRoscCamDeviceTest::RunTest(const FString& Parameters)
 	FString Folder;
 	if (!FParse::Value(FCommandLine::Get(), TEXT("RoscCamDevice="), Folder))
 	{
-		AddInfo(TEXT("Skipped: run by tools/test-rosccam.ps1, with the app on the Android emulator."));
+		AddInfo(TEXT("Skipped: run by tools/test-rosccam.ps1, with the app on the Android emulator or the iOS Simulator."));
 		return true;
 	}
 	if (!FApp::CanEverRender())

@@ -5,6 +5,7 @@
 library;
 
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -94,7 +95,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
                         padding: const EdgeInsets.symmetric(vertical: 12),
                         child: Text(controller.finder.problem.isNotEmpty
                             ? controller.finder.problem
-                            : 'None heard yet. Start the RoscCam server in the Grip tab; this device and the computer need to be on the same network.'),
+                            : 'None heard yet. Start the RoscCam server in the Grip tab; this device and the computer need to be on the same network.'
+                                '${defaultTargetPlatform == TargetPlatform.iOS ? ' An iPhone or iPad may not hear an editor at all: type its address below.' : ''}'),
                       );
                     }
                     return Column(
@@ -133,13 +135,14 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 if (controller.connecting) const Padding(padding: EdgeInsets.only(top: 12), child: Text('Connecting…')),
                 _Problem(controller.problem),
                 const SizedBox(height: 24),
-                // Google's terms for ARCore ask for this on the app's main screen.
-                Text(
-                  'This application runs on Google Play Services for AR (ARCore), which is provided by Google and governed by '
-                  'the Google Privacy Policy (policies.google.com/privacy); its use is subject to the Google Terms of Service '
-                  '(policies.google.com/terms). RoscCam uses it, where the device has it, only to track where the device is carried.',
-                  style: text.bodySmall,
-                ),
+                // Google's terms for ARCore ask for this on the app's main screen. iOS tracks with ARKit.
+                if (defaultTargetPlatform == TargetPlatform.android)
+                  Text(
+                    'This application runs on Google Play Services for AR (ARCore), which is provided by Google and governed by '
+                    'the Google Privacy Policy (policies.google.com/privacy); its use is subject to the Google Terms of Service '
+                    '(policies.google.com/terms). RoscCam uses it, where the device has it, only to track where the device is carried.',
+                    style: text.bodySmall,
+                  ),
                 Align(
                   alignment: Alignment.centerLeft,
                   child: TextButton(
@@ -263,11 +266,16 @@ class _CameraScreenState extends State<CameraScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // A screen with a camera housing or round corners keeps the picture clear of them on the left,
+    // and gives the controls their whole width inside them on the right.
     return Scaffold(
       body: Row(
         children: [
-          Expanded(child: PictureView(link: widget.link)),
-          SizedBox(width: railWidth, child: ControlRail(link: widget.link, motion: widget.motion)),
+          Expanded(child: SafeArea(top: false, right: false, bottom: false, child: PictureView(link: widget.link))),
+          SizedBox(
+            width: railWidth + MediaQuery.paddingOf(context).right,
+            child: ControlRail(link: widget.link, motion: widget.motion),
+          ),
         ],
       ),
     );

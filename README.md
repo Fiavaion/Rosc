@@ -84,9 +84,10 @@ powershell -File tools/test.ps1 -Rendering                      # include the te
 powershell -File tools/package.ps1 -Rendering                   # package it, install it in a new project, test it there
 ```
 
-The RoscCam app (Android, with iOS to come) is in [`RoscCam/`](RoscCam/); its
-[README](RoscCam/README.md) says how to build it (`tools/build-rosccam.ps1`) and test it on the
-Android emulator against the editor (`tools/test-rosccam.ps1`).
+The RoscCam app (Android and iOS) is in [`RoscCam/`](RoscCam/); its
+[README](RoscCam/README.md) says how to build it (`tools/build-rosccam.ps1`: the Android app on
+Windows, the iOS app on a Mac) and test it against the editor on the Android emulator or the iOS
+Simulator (`tools/test-rosccam.ps1`).
 
 The design decisions are recorded in [`docs/adr/`](docs/adr/).
 

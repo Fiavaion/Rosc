@@ -6,6 +6,7 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -18,10 +19,15 @@ import 'screens.dart';
 /// The app's version, as pubspec.yaml gives it, sent to the editor in the hello.
 const String appVersion = '0.1.0';
 
+/// Held as a camera: landscape, the top of the device to the left (the protocol's hold). Flutter
+/// gives that hold one name on Android and the other on iOS, where its "landscape left" is the
+/// home button's side and so the top of the device to the right.
+DeviceOrientation get cameraHold =>
+    defaultTargetPlatform == TargetPlatform.iOS ? DeviceOrientation.landscapeRight : DeviceOrientation.landscapeLeft;
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // Held as a camera: landscape, the top of the device to the left (the protocol's hold).
-  await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft]);
+  await SystemChrome.setPreferredOrientations([cameraHold]);
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   runApp(RoscCamApp(controller: RoscCamController()..start()));
 }

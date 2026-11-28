@@ -1,7 +1,8 @@
 # ADR-014: RoscCam, the device app, and how it talks to Rosc
 
 **Date:** 2026-11-26
-**Status:** Accepted (after Spike #5, 2026-11-26: (b) held, (a) failed on the emulator only)
+**Status:** Accepted (after Spike #5, 2026-11-26: (b) held, (a) failed on the emulator only); the
+iOS side added 2026-11-28
 **Deciders:** The owner (asked for an iOS and Android app called RoscCam; build and test it on the
 PC for Android first, then the owner does the iOS work on a Mac)
 
@@ -77,6 +78,17 @@ broadcast) in place of the sensor's, and the sensor itself is a hand check on a 
   first screen, and a device without Google Play Services for AR works without position.
 - Store listings need paid developer accounts: the owner's decision. Until then the Android app
   installs from its APK, and the iOS app from Xcode.
+- The iOS side (added 2026-11-28, on a Mac) is the same three channels in Swift: rotation from Core
+  Motion (`xArbitraryZVertical`, which has the axes of Android's game rotation vector), position
+  from ARKit. It is tested as Android is, on the iOS Simulator against a headless editor, with the
+  turn sent by a Darwin notification in a debug build. What differs from Android:
+  - Flutter's name for the protocol's hold (top of the device to the left) is `landscapeLeft` on
+    Android and `landscapeRight` on iOS. An iPad no longer lets an app fix the way it is held.
+  - On a real device the app does not hear the editors' announcements: that needs Apple's multicast
+    networking entitlement, given on request to a paid account. The address is typed in.
+  - ARKit gives the rotation of its camera, not of the device, so the position's heading is worked
+    out through the camera's axes as Apple documents them. That, and the rotation's sense, are
+    checked by sums only: no Simulator has the sensors, so a real device is a hand check.
 
 ## Alternatives considered
 1. **Pixel Streaming for the picture.** Rejected: it comes with the Virtual Camera plugin's
