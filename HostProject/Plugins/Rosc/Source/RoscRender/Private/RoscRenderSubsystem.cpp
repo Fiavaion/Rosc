@@ -3,6 +3,7 @@
 
 #include "RoscRenderSubsystem.h"
 
+#include "Application/ThrottleManager.h"
 #include "Containers/Ticker.h"
 #include "Editor.h"
 #include "Graph/MovieGraphConfig.h"
@@ -75,6 +76,12 @@ bool URoscRenderSubsystem::StartRender(ULevelSequence* Sequence, TConstArrayView
 	bExecutorEnded = bExecutorFailed = bStopRequested = false;
 	bFixedTimeStepBefore = FApp::UseFixedTimeStep();
 	FixedDeltaTimeBefore = FApp::GetFixedDeltaTime();
+
+	// The editor moves the play session a render runs in on only while Slate is not holding work
+	// back for the sake of its own smoothness: a notification fading in, a held mouse button or an
+	// open menu. The render carries on writing frames meanwhile, with the sequence not played into
+	// them: the camera not yet looked through, a move standing still. No such hold while a render runs.
+	FSlateThrottleManager::Get().DisableThrottle(true);
 
 	Executor = NewObject<UMoviePipelinePIEExecutor>(this);
 	// The level is rendered as it stands in the editor, saved or not.
@@ -162,6 +169,7 @@ bool URoscRenderSubsystem::WatchRender(float DeltaTime)
 	// session never started.
 	FApp::SetUseFixedTimeStep(bFixedTimeStepBefore);
 	FApp::SetFixedDeltaTime(FixedDeltaTimeBefore);
+	FSlateThrottleManager::Get().DisableThrottle(false);
 
 	LastResult.bSuccess = !bExecutorFailed && !bStopRequested;
 	Executor = nullptr;

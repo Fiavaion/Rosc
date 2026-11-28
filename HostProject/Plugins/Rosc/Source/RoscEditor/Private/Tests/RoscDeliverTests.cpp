@@ -1,6 +1,7 @@
 // Copyright 2026 Fiavaion
 // SPDX-License-Identifier: Apache-2.0
 
+#include "Application/ThrottleManager.h"
 #include "CineCameraActor.h"
 #include "CineCameraComponent.h"
 #include "Dom/JsonObject.h"
@@ -73,6 +74,8 @@ namespace
 		Rosc::DeliverEditing::FDelivery Delivery;
 		/** A frame of the first VFX handoff, to hold the second against. */
 		FImage PictureBefore;
+		/** Slate asked to hold work back, as a notification fading in asks it, for as long as a test wants. */
+		FThrottleRequest SlateHold;
 	};
 
 	ACineCameraActor* GetDeliverTestCamera(const FDeliverTestState& State)
@@ -83,6 +86,7 @@ namespace
 	void CleanUpDeliverTest(FAutomationTestBase& Test, FDeliverTestState& State)
 	{
 		GetMutableDefault<UMovieSceneToolsProjectSettings>()->DefaultDuration = State.ShotSecondsBefore;
+		FSlateThrottleManager::Get().LeaveResponsiveMode(State.SlateHold);
 		if (State.ChoicesBefore.IsSet())
 		{
 			State.ChoicesBefore->PutBack();
@@ -501,6 +505,10 @@ bool FRoscDeliverRenderTwoShotsTest::RunTest(const FString& Parameters)
 		FText Error;
 		URoscRenderSubsystem* Subsystem = GEditor->GetEditorSubsystem<URoscRenderSubsystem>();
 		ULevelSequence* Cut = State->CreatedSequences[0].Get();
+		// While Slate holds work back the editor does not move a play session on, and a render in one would
+		// write frames the sequence was never played into. The hold is on for the whole of this render: the
+		// frames must still be seen through the shot's camera (the camera's place read from a frame below).
+		State->SlateHold = FSlateThrottleManager::Get().EnterResponsiveMode();
 		if (!TestTrue(TEXT("The render starts"), Subsystem->StartRender(Cut, RenderShots, Error)))
 		{
 			AddError(Error.ToString());
@@ -544,6 +552,22 @@ bool FRoscDeliverRenderTwoShotsTest::RunTest(const FString& Parameters)
 				TestEqual(TEXT("The EXR is the size asked for"), Header.Size, FIntPoint(640, 268));
 				TestEqual(TEXT("The EXR says which shot it is"), Header.Text.FindRef(TEXT("rosc/shot")), State->Shots[0].Name);
 				TestEqual(TEXT("The EXR carries the first shot's metadata, not the second's"), Header.Text.FindRef(TEXT("rosc/lens/kit")), FString(TEXT("First Shot Primes")));
+
+				// The engine writes where the frame was seen from. A frame the sequence was not played into
+				// is seen from the middle of the level, not through the shot's camera.
+				const auto ReadSeenFrom = [&Header](const TCHAR* NameEnd)
+				{
+					for (const TPair<FString, FString>& Attribute : Header.Text)
+					{
+						if (Attribute.Key.EndsWith(NameEnd))
+						{
+							return FCString::Atod(*Attribute.Value);
+						}
+					}
+					return TNumericLimits<double>::Max();
+				};
+				TestEqual(TEXT("The frame is seen from the camera's height"), ReadSeenFrom(TEXT("/curPos/z")), 250.0, 0.1);
+				TestEqual(TEXT("The frame is seen with the camera's tilt"), ReadSeenFrom(TEXT("/curRot/pitch")), -15.0, 0.1);
 			}
 
 			// In a file of layers the slate and the burn-ins are a layer of their own, over nothing.
