@@ -9,6 +9,7 @@
 #include "Graph/MovieGraphPin.h"
 #include "Graph/Nodes/MovieGraphDeferredPassNode.h"
 #include "Graph/Nodes/MovieGraphFileOutputNode.h"
+#include "Graph/Nodes/MovieGraphGlobalGameOverrides.h"
 #include "Graph/Nodes/MovieGraphGlobalOutputSettingNode.h"
 #include "Graph/Nodes/MovieGraphRenderLayerNode.h"
 #include "Graph/Nodes/MovieGraphSamplingMethodNode.h"
@@ -16,6 +17,7 @@
 #include "Graph/Nodes/MovieGraphSetMetadataAttributesNode.h"
 #include "Graph/Nodes/MovieGraphWarmUpSettingNode.h"
 #include "Materials/MaterialInterface.h"
+#include "MoviePipelineGameMode.h"
 #include "RoscBurnInWidget.h"
 
 #define LOCTEXT_NAMESPACE "RoscRender"
@@ -151,6 +153,14 @@ UMovieGraphConfig* Rosc::RenderGraph::Build(const FRoscRenderSpec& Spec, UObject
 	WarmUp->bOverride_NumWarmUpFrames = true;
 	WarmUp->NumWarmUpFrames = FMath::Max(Spec.WarmUpFrames, 0);
 
+	// The engine's own settings for a render, which it applies only where the graph has this node: its
+	// game mode, which puts no pawn in the level (a level's own puts a sphere at the player start, and
+	// that was in the picture when the start was in shot); the Cinematic quality level, whatever the
+	// viewport is set to; and what keeps a render right while the editor is busy with something else.
+	UMovieGraphGlobalGameOverridesNode* Game = Graph->ConstructRuntimeNode<UMovieGraphGlobalGameOverridesNode>();
+	Game->bOverride_SoftGameModeOverride = true;
+	Game->SoftGameModeOverride = AMoviePipelineGameMode::StaticClass();
+
 	// The picture and its passes.
 	UMovieGraphRenderLayerNode* Layer = Graph->ConstructRuntimeNode<UMovieGraphRenderLayerNode>();
 	UMovieGraphDeferredRenderPassNode* Picture = Graph->ConstructRuntimeNode<UMovieGraphDeferredRenderPassNode>();
@@ -171,7 +181,7 @@ UMovieGraphConfig* Rosc::RenderGraph::Build(const FRoscRenderSpec& Spec, UObject
 		Picture->AdditionalPostProcessMaterials.Add(MakeExtraPass(TEXT("motion"), MotionVectorsMaterialPath, false));
 	}
 
-	TArray<UMovieGraphNode*> GlobalsBranch = { Output, Metadata, Sampling, WarmUp };
+	TArray<UMovieGraphNode*> GlobalsBranch = { Output, Metadata, Sampling, WarmUp, Game };
 	TArray<UMovieGraphNode*> PictureBranch = { Layer, Picture };
 
 	if (Spec.bDeliveryFrameOnly)

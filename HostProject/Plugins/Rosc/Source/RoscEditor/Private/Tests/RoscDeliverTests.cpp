@@ -594,8 +594,9 @@ bool FRoscDeliverRenderTwoShotsTest::RunTest(const FString& Parameters)
 				const FLinearColor LeftEdge = PicturePixels[static_cast<int64>(Picture.SizeY / 2) * Picture.SizeX + 4];
 				const FLinearColor RightEdge = PicturePixels[static_cast<int64>(Picture.SizeY / 2) * Picture.SizeX + Picture.SizeX - 5];
 				TestTrue(TEXT("The picture fills the delivery frame from edge to edge"), LeftEdge.GetLuminance() > 0.01f && RightEdge.GetLuminance() > 0.01f);
-				// The camera looks down at a cube about five metres away.
-				TestTrue(TEXT("The depth layer measures the distance to what the camera sees, in centimetres"), DepthAtCentre.R > 300.0f && DepthAtCentre.R < 800.0f);
+				// The camera looks down at a cube 5.4 metres away. The level's own pawn, a sphere at the player
+				// start, would stand before the cube at 4.98 metres: a render has no such pawn.
+				TestTrue(TEXT("The depth layer measures the distance to the cube the camera sees, in centimetres"), DepthAtCentre.R > 520.0f && DepthAtCentre.R < 560.0f);
 			}
 		}
 		if (MovFiles.Num() == 1)

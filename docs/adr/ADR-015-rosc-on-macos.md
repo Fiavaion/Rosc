@@ -137,7 +137,10 @@ plugin compiles.
 - Found on the Mac and true on both platforms: the editor moves a render's play session on only
   while Slate is not holding work back for its own smoothness (a notification fading in, a held
   mouse button, an open menu), and the render writes frames meanwhile that the sequence was never
-  played into. Rosc turns that hold off for as long as one of its renders runs.
+  played into. The engine turns that hold off during a render, with the rest of what a render needs,
+  only where the render graph has its Global Game Overrides node. Rosc's graph did not; it has it
+  now. With it every delivery is rendered in the engine's render game mode, so the pawn a level puts
+  at its player start is not in the picture, and at the Cinematic quality level.
 - The monitor tools are drawn before the editor enlarges a viewport it has drawn small, which
   softens their lines there. It is so on both platforms and is logged as debt, not mended here.
 - Rosc on an Intel Mac and on Linux stay deferred.
