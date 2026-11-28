@@ -9,7 +9,8 @@ sensor formats, marks and racks.
 Rosc (said "rusk") is the Irish word for "eye". It is free and open source under the
 [Apache License 2.0](LICENSE).
 
-Status: beta, version 0.3.0. Built and tested on Unreal Engine 5.8.3 on Windows.
+Status: beta, version 0.3.0. Built and tested on Unreal Engine 5.8 on Windows, and on a Mac with
+Apple silicon.
 
 ## What it does
 
@@ -39,6 +40,13 @@ press the **?** button in the panel.
    `<YourProject>/Plugins/Rosc/Rosc.uplugin`. Make the `Plugins` folder if there is none.
 3. Open the project, then the panel from **Window > Cinematics > Rosc**.
 
+**Ready-built for a Mac (Apple silicon, Unreal Engine 5.8):** a release with a Mac build carries
+`Rosc-<version>-UE5.8-Mac.dmg`. Open it and drag the `Rosc` folder into your project's `Plugins`
+folder. The disk image is not signed with an Apple Developer ID yet, so macOS will not let the
+editor open the libraries until the download mark is off them: run
+`xattr -dr com.apple.quarantine <YourProject>/Plugins/Rosc` in Terminal, then open the project
+(the read-me in the disk image says the same). The build does not run on an Intel Mac.
+
 **From source:** copy `HostProject/Plugins/Rosc` into your project's `Plugins` folder and open
 the project. The editor offers to build the plugin, which needs a C++ toolchain set up for
 Unreal Engine 5.8.
@@ -64,7 +72,9 @@ package and service and the terms each one comes under.
 
 The repository holds a small host project (`HostProject/RoscHost.uproject`) that builds and
 tests the plugin. The scripts read the engine's folder from `UE_ROOT` (default
-`D:\Program Files\Epic Games\UE_5.8`).
+`D:\Program Files\Epic Games\UE_5.8`, and `/Users/Shared/Epic Games/UE_5.8` on a Mac). The same
+scripts run on both; on a Mac they need PowerShell 7 and Xcode, and are started with `pwsh` in
+place of `powershell`. There `tools/package.ps1` makes the dmg where Windows makes the zip.
 
 ```powershell
 powershell -File tools/build.ps1                                # build the editor and the plugin

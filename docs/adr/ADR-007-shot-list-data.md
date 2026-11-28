@@ -46,6 +46,6 @@ A, and nothing is stored that Sequencer already knows.
   game cannot read it, which is acceptable for paperwork.
 - ❌ Each storyboard frame adds roughly 100 to 300 KB to its sequence asset.
 - ❌ `URoscShotMetaData` is a shipped class once released: renaming it or its properties
-  needs a redirect and explicit approval (CLAUDE.md, Change Boundaries).
+  needs a redirect and explicit approval (the project's change boundaries).
 - Shot numbering follows Sequencer's own project settings (prefix, first number, increment,
   digits) through `MovieSceneToolHelpers`, not a Rosc scheme.

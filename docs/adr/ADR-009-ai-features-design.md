@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-11
 **Status:** Accepted
-**Deciders:** Claude, within ADR-006 and the change boundaries in `CLAUDE.md`. Two choices here
+**Deciders:** Claude, within ADR-006 and the project's change boundaries. Two choices here
 are the user's to overrule and are flagged in the Phase 6 report: no third-party cloud vendor
 for pictures, and Claude as the shot assistant's language model.
 

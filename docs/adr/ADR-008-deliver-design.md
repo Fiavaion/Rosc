@@ -115,6 +115,8 @@ What the run added to the design:
   into the picture: right for VFX, and the layer the tests read.
 - Layers are named `FinalImage`, `Deferred_depth`, `Deferred_normal`, `Deferred_motion` and
   `beauty_ObjectID00…02`; depth is in centimetres from the camera.
+  On a Mac the layers are in a file of one part and the picture's channels have no layer name
+  (R, G, B, A where Windows has `FinalImage`): ADR-015.
 - VFX handoff EXRs are packed with ZIP, one row at a time (lossless, and what compositing
   programs read fastest) instead of the engine's default PIZ. The tests read layers back with
   a reader of their own for this packing.
