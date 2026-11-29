@@ -155,11 +155,13 @@ UMovieGraphConfig* Rosc::RenderGraph::Build(const FRoscRenderSpec& Spec, UObject
 
 	// The engine's own settings for a render, which it applies only where the graph has this node: its
 	// game mode, which puts no pawn in the level (a level's own puts a sphere at the player start, and
-	// that was in the picture when the start was in shot); the Cinematic quality level, whatever the
+	// that was in the picture when the start was in shot); the delivery's quality level, whatever the
 	// viewport is set to; and what keeps a render right while the editor is busy with something else.
 	UMovieGraphGlobalGameOverridesNode* Game = Graph->ConstructRuntimeNode<UMovieGraphGlobalGameOverridesNode>();
 	Game->bOverride_SoftGameModeOverride = true;
 	Game->SoftGameModeOverride = AMoviePipelineGameMode::StaticClass();
+	Game->bOverride_ScalabilityQualityLevel = true;
+	Game->ScalabilityQualityLevel = Spec.Quality == ERoscRenderQuality::Epic ? EMovieGraphScalabilityQualityLevel::Epic : EMovieGraphScalabilityQualityLevel::Cinematic;
 
 	// The picture and its passes.
 	UMovieGraphRenderLayerNode* Layer = Graph->ConstructRuntimeNode<UMovieGraphRenderLayerNode>();

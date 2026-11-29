@@ -380,6 +380,8 @@ FRoscRenderSpec Rosc::Deliver::MakeRenderSpec(ERoscDeliverIntent Intent, const F
 	case ERoscDeliverIntent::Draft:
 		Spec.Format = ERoscRenderFormat::H264Mp4;
 		Spec.VideoBitrateMbps = 4.0;
+		// Quick, and as the viewport showed the shot while it was blocked.
+		Spec.Quality = ERoscRenderQuality::Epic;
 		Spec.bDeliveryFrameOnly = true;
 		Spec.bBurnIn = true;
 		break;

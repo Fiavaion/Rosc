@@ -21,6 +21,15 @@ enum class ERoscRenderFormat : uint8
 	H264Mp4
 };
 
+/** The engine's quality level a render is made at, whatever level the viewport is set to. */
+enum class ERoscRenderQuality : uint8
+{
+	/** The level a viewport has unless it is changed: the picture as it was blocked, and quicker to render. */
+	Epic,
+	/** The engine's highest. */
+	Cinematic
+};
+
 /** A name and a value written into the files that carry metadata, and read by the slate and the burn-ins. */
 struct FRoscMetadataEntry
 {
@@ -68,6 +77,7 @@ struct FRoscRenderSpec
 	 */
 	bool bSlate = false;
 
+	ERoscRenderQuality Quality = ERoscRenderQuality::Cinematic;
 	/** How many moments of the shutter's open time make one frame; more gives smoother motion blur. */
 	int32 TemporalSamples = 1;
 	/** Frames played before the first one that is kept, so that lighting and exposure have settled. */

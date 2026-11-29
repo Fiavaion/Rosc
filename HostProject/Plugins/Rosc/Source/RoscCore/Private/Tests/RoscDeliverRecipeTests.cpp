@@ -187,6 +187,9 @@ bool FRoscDeliverSpecTest::RunTest(const FString& Parameters)
 	const FRoscRenderSpec Draft = MakeRenderSpec(ERoscDeliverIntent::Draft, Settings, Shot);
 	TestEqual(TEXT("A draft is an MP4 movie"), Draft.Format, ERoscRenderFormat::H264Mp4);
 	TestTrue(TEXT("A draft is small and quick, with burn-ins and no slate"), Draft.Resolution == FIntPoint(960, 402) && Draft.TemporalSamples == 1 && Draft.bBurnIn && !Draft.bSlate && Draft.bDeliveryFrameOnly);
+	TestEqual(TEXT("A draft is rendered at the level a viewport shows"), Draft.Quality, ERoscRenderQuality::Epic);
+	TestTrue(TEXT("Every other delivery is rendered at the engine's highest level"), Review.Quality == ERoscRenderQuality::Cinematic
+		&& Vfx.Quality == ERoscRenderQuality::Cinematic && Master.Quality == ERoscRenderQuality::Cinematic);
 	TestEqual(TEXT("A draft's file as it will be on disk"), PreviewFile(ERoscDeliverIntent::Draft, Draft), FString(TEXT("Draft/Harbour_Night_shot0010_draft_v001.mp4")));
 
 	const FRoscRenderSpec YouTube = MakeRenderSpec(ERoscDeliverIntent::YouTube, Settings, Shot);

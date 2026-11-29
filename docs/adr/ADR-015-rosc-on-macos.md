@@ -105,8 +105,8 @@ plugin compiles.
   0.35 to 0.41 s, the lens estimate 0.62 to 0.68 s and the matte 2.6 to 3.7 s. Through the Core ML
   provider in its default form none of the three ended in 100 s; in its ML Program form depth took
   1.1 s after a 3.2 s load, and the other two models did not load. The helper therefore asks for
-  the processor only on a Mac. This departs from the point as the owner signed it, and is flagged
-  in the phase report.
+  the processor only on a Mac. This departs from the point as the owner signed it; the owner
+  accepted it on 2026-11-29.
 - **Point 4, the scan for private paths** looks for the repository's folder and the home folder,
   not the user's short name by itself: a short name is too common a run of letters to scan for.
 - **Layered EXR.** The engine's writer of an OpenEXR file in parts brings the editor down on a Mac
@@ -140,7 +140,8 @@ plugin compiles.
   played into. The engine turns that hold off during a render, with the rest of what a render needs,
   only where the render graph has its Global Game Overrides node. Rosc's graph did not; it has it
   now. With it every delivery is rendered in the engine's render game mode, so the pawn a level puts
-  at its player start is not in the picture, and at the Cinematic quality level.
+  at its player start is not in the picture, and at a quality level of its own whatever the viewport's
+  is: Epic for a Draft, Cinematic for the rest (the owner's choice, 2026-11-29).
 - The monitor tools are drawn before the editor enlarges a viewport it has drawn small, which
   softens their lines there. It is so on both platforms and is logged as debt, not mended here.
 - Rosc on an Intel Mac and on Linux stay deferred.
