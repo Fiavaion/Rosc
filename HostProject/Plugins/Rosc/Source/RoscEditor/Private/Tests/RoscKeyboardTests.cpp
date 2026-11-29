@@ -26,6 +26,7 @@
 #include "RoscMonitorSubsystem.h"
 #include "RoscRig.h"
 #include "RoscShotEditing.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/SWindow.h"
 #include "Widgets/Text/STextBlock.h"
@@ -417,6 +418,95 @@ bool FRoscKeyboardTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("The view is back where it was"), View->GetViewLocation().Equals(OwnViewLocation, 0.01));
 			TestTrue(TEXT("And looks where it looked"), View->GetViewRotation().Equals(OwnViewRotation, 0.01));
 		}
+	}, 0.3f));
+
+	// And back after the head was turned from the viewport, as in the how-to film: a drag, an undo of
+	// it, a long drag up to the tilt stop, the Grip tab, then Look Through off. Each drag starts and
+	// stops the viewport's tracking as a drag of the mouse does (the engine keeps the camera's place
+	// from the first, to make one undo step of piloting when the view lets go of the camera).
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Walk, LookThroughName, OwnViewLocation, OwnViewRotation]
+	{
+		if (FLevelEditorViewportClient* View = GetActiveViewClient())
+		{
+			View->SetViewLocation(OwnViewLocation);
+			View->SetViewRotation(OwnViewRotation);
+		}
+		TestTrue(TEXT("Enter is pressed on Look Through to operate the head"), PressControlCalled(*Walk->Panel, LookThroughName));
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([this, Walk, WeakRig]
+	{
+		FLevelEditorViewportClient* View = GetActiveViewClient();
+		if (!TestNotNull(TEXT("The level editor has an active view to operate the head from"), View) || !WeakRig.IsValid())
+		{
+			return;
+		}
+		const auto DragView = [View, WeakRig](const FRotator& Turn, int32 Steps)
+		{
+			View->TrackingStarted(FInputEventState(View->Viewport, EKeys::RightMouseButton, IE_Pressed), false, false);
+			for (int32 Step = 0; Step < Steps; ++Step)
+			{
+				View->MoveViewportCamera(FVector::ZeroVector, Turn);
+			}
+			View->TrackingStopped();
+			GEditor->BroadcastEndCameraMovement(*WeakRig);
+		};
+		const double PanBefore = WeakRig->GetPose().Pan;
+		DragView(FRotator(4.0, 15.0, 0.0), 1);
+		TestEqual(TEXT("The drag pans the head"), WeakRig->GetPose().Pan, PanBefore + 15.0, 0.01);
+		TestTrue(TEXT("The look can be undone"), GEditor->UndoTransaction());
+		DragView(FRotator(10.0, 0.0, 0.0), 12);
+		// The view looks straight up at most, before the head's stop.
+		TestEqual(TEXT("The long drag up tilts the head as far as the view goes"), WeakRig->GetPose().Tilt, 90.0, 0.01);
+		Walk->Panel->ShowDepartment(ERoscDepartment::Grip);
+	}, 0.3f));
+	ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([this, Walk, LookThroughName]
+	{
+		TestTrue(TEXT("Enter is pressed on Look Through after operating the head"), PressControlCalled(*Walk->Panel, LookThroughName));
+	}, 0.3f));
+	ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([this, OwnViewLocation, OwnViewRotation]
+	{
+		TestNull(TEXT("After operating the head the view no longer looks through the camera"), GEditor->GetEditorSubsystem<ULevelEditorSubsystem>()->GetPilotLevelActor());
+		if (const FLevelEditorViewportClient* View = GetActiveViewClient())
+		{
+			AddInfo(FString::Printf(TEXT("After operating the head the view is back at %s looking %s"), *View->GetViewLocation().ToString(), *View->GetViewRotation().ToString()));
+			TestTrue(TEXT("After operating the head the view is back where it was"), View->GetViewLocation().Equals(OwnViewLocation, 0.01));
+			TestTrue(TEXT("and looks where it looked"), View->GetViewRotation().Equals(OwnViewRotation, 0.01));
+		}
+	}, 0.3f));
+
+	// Look Through, then the viewport's own button to stop piloting: the view goes back to where it
+	// was all the same, and Look Through shows off.
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Walk, LookThroughName, OwnViewLocation, OwnViewRotation]
+	{
+		if (FLevelEditorViewportClient* View = GetActiveViewClient())
+		{
+			View->SetViewLocation(OwnViewLocation);
+			View->SetViewRotation(OwnViewRotation);
+		}
+		TestTrue(TEXT("Enter is pressed on Look Through to stop from the viewport"), PressControlCalled(*Walk->Panel, LookThroughName));
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([this]
+	{
+		const TSharedPtr<ILevelEditor> Editor = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor").GetFirstLevelEditor();
+		const TSharedPtr<SLevelViewport> Viewport = Editor.IsValid() ? Editor->GetActiveViewportInterface() : nullptr;
+		if (TestTrue(TEXT("The level editor has an active viewport to stop piloting in"), Viewport.IsValid()))
+		{
+			// What the viewport's Stop Piloting button does.
+			Viewport->OnActorLockToggleFromMenu();
+		}
+	}, 0.3f));
+	ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([this, Walk, LookThroughName, OwnViewLocation, OwnViewRotation]
+	{
+		if (const FLevelEditorViewportClient* View = GetActiveViewClient())
+		{
+			AddInfo(FString::Printf(TEXT("Stopped from the viewport, the view is back at %s looking %s"), *View->GetViewLocation().ToString(), *View->GetViewRotation().ToString()));
+			TestTrue(TEXT("Stopped from the viewport, the view is back where it was"), View->GetViewLocation().Equals(OwnViewLocation, 0.01));
+			TestTrue(TEXT("and looks where it looked"), View->GetViewRotation().Equals(OwnViewRotation, 0.01));
+		}
+		const TSharedPtr<SWidget> LookThrough = FindControlCalled(*Walk->Panel, LookThroughName);
+		TestTrue(TEXT("Look Through shows off"), LookThrough.IsValid() && StaticCastSharedPtr<SCheckBox>(LookThrough)->GetCheckedState() == ECheckBoxState::Unchecked);
 	}, 0.3f));
 
 	// Space works a button as Enter does: a monitor tool goes on and off, and Add Token opens its

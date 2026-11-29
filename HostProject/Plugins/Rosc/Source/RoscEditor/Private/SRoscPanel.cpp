@@ -8,8 +8,6 @@
 #include "EngineUtils.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "LevelEditor.h"
-#include "LevelEditorSubsystem.h"
-#include "LevelEditorViewport.h"
 #include "SLevelViewport.h"
 #include "SRoscAITab.h"
 #include "SRoscCameraTab.h"
@@ -277,45 +275,41 @@ int32 SRoscPanel::GetShownSlot() const
 	return HasCamera() || bWorksWithoutCamera ? 1 + static_cast<int32>(ActiveDepartment) : 0;
 }
 
+namespace
+{
+	/** The viewport Look Through works in: the level editor's active one. */
+	TSharedPtr<SLevelViewport> GetLookThroughViewport()
+	{
+		const TSharedPtr<ILevelEditor> Editor = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor").GetFirstLevelEditor();
+		return Editor.IsValid() ? Editor->GetActiveViewportInterface() : nullptr;
+	}
+}
+
 bool SRoscPanel::IsLookingThrough() const
 {
-	const ACineCameraActor* Camera = Target->GetCamera();
-	ULevelEditorSubsystem* LevelEditor = GEditor->GetEditorSubsystem<ULevelEditorSubsystem>();
-	return Camera != nullptr && LevelEditor != nullptr && LevelEditor->GetPilotLevelActor() == Camera;
+	ACineCameraActor* Camera = Target->GetCamera();
+	const TSharedPtr<SLevelViewport> Viewport = GetLookThroughViewport();
+	return Camera != nullptr && Viewport.IsValid() && Viewport->IsActorLocked(Camera);
 }
 
 void SRoscPanel::OnLookThroughChanged(bool bLookThrough)
 {
-	ULevelEditorSubsystem* LevelEditor = GEditor->GetEditorSubsystem<ULevelEditorSubsystem>();
-	if (LevelEditor == nullptr)
+	// As the viewport's own Pilot and Stop Piloting do: the viewport keeps where its view was and goes
+	// back there, whichever of the panel and the viewport's button stops it.
+	const TSharedPtr<SLevelViewport> Viewport = GetLookThroughViewport();
+	ACineCameraActor* Camera = Target->GetCamera();
+	if (!Viewport.IsValid())
 	{
 		return;
 	}
-	// The subsystem looks through a camera in the active viewport.
-	const TSharedPtr<ILevelEditor> Editor = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor").GetFirstLevelEditor();
-	const TSharedPtr<SLevelViewport> Viewport = Editor.IsValid() ? Editor->GetActiveViewportInterface() : nullptr;
-	if (bLookThrough)
+	if (!bLookThrough)
 	{
-		// Where the view was, to go back to when the user stops looking through the camera.
-		ViewBeforeLookThrough.Reset();
-		if (Viewport.IsValid() && !Viewport->GetLevelViewportClient().GetActiveActorLock().IsValid())
-		{
-			const FLevelEditorViewportClient& View = Viewport->GetLevelViewportClient();
-			ViewBeforeLookThrough = FViewBeforeLookThrough{ Viewport, View.GetViewLocation(), View.GetViewRotation() };
-		}
-		LevelEditor->PilotLevelActor(Target->GetCamera());
-		return;
+		Viewport->OnActorLockToggleFromMenu();
 	}
-
-	LevelEditor->EjectPilotLevelActor();
-	if (ViewBeforeLookThrough.IsSet() && ViewBeforeLookThrough->Viewport.Pin() == Viewport && Viewport.IsValid())
+	else if (Camera != nullptr)
 	{
-		FLevelEditorViewportClient& View = Viewport->GetLevelViewportClient();
-		View.SetViewLocation(ViewBeforeLookThrough->Location);
-		View.SetViewRotation(ViewBeforeLookThrough->Rotation);
-		View.Invalidate();
+		Viewport->OnActorLockToggleFromMenu(Camera);
 	}
-	ViewBeforeLookThrough.Reset();
 }
 
 FReply SRoscPanel::OnNewCameraClicked()
