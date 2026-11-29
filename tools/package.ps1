@@ -5,10 +5,18 @@
 # on a Mac a disk image (Rosc-<version>-UE<major.minor>-Mac.dmg), which is made first so that the
 # copy that is installed and tested is the one taken out of it.
 # Output goes to .scratch/Packaged and .scratch/InstallCheck (gitignored).
-# Usage: powershell -File tools/package.ps1 [-Rendering]   (on a Mac: pwsh -File ...)
-#   -Rendering   run the installed copy's tests with a real GPU device, as tools/test.ps1 does.
+# Usage: powershell -File tools/package.ps1 [-Rendering]   (on a Mac: pwsh -File ... [-Sign])
+#   -Rendering       run the installed copy's tests with a real GPU device, as tools/test.ps1 does.
+#   -Sign            Mac only (ADR-015): sign the libraries and the disk image with the Developer ID
+#                    Application certificate in this Mac's keychain, have Apple's notary service
+#                    pass the disk image, and staple its ticket on. Nothing is sent to Apple unless
+#                    the installed copy's tests have passed.
+#   -NotaryProfile   the keychain profile with the notary login, made once on the Mac with
+#                    xcrun notarytool store-credentials <name> (default: rosc-notary).
 param(
-	[switch]$Rendering
+	[switch]$Rendering,
+	[switch]$Sign,
+	[string]$NotaryProfile = "rosc-notary"
 )
 
 . (Join-Path $PSScriptRoot "platform.ps1")
@@ -21,6 +29,22 @@ $logDir = Join-RepoPath ".scratch" "logs"
 New-Item -ItemType Directory -Force $logDir, $stage | Out-Null
 if (Test-Path $outDir) { Remove-Item -Recurse -Force $outDir }
 $log = Join-Path $logDir "package.log"
+
+# A signed package needs its certificate and its notary login. Both are tried now, so that a
+# missing one, or the keychain asking to let codesign use the key, is met before the long build.
+if ($Sign) {
+	if (-not $onMac) { Write-Output "-Sign is for the Mac's disk image: the Windows zip is not signed."; exit 1 }
+	$identity = (security find-identity -v -p codesigning | Select-String '^\s*\d+\) ([0-9A-F]{40}) "Developer ID Application: ' | Select-Object -First 1).Matches.Groups[1].Value
+	if (-not $identity) { Write-Output "No Developer ID Application certificate is in this Mac's keychain (security find-identity -v -p codesigning)."; exit 1 }
+	$trial = Join-Path $stage "signing-trial"
+	Set-Content -Path $trial -Value "Rosc"
+	$said = codesign --force --sign $identity $trial 2>&1
+	$signed = $LASTEXITCODE -eq 0
+	Remove-Item -Force $trial
+	if (-not $signed) { Write-Output "codesign could not use the Developer ID certificate: $said"; exit 1 }
+	xcrun notarytool history --keychain-profile $NotaryProfile *> $null
+	if ($LASTEXITCODE -ne 0) { Write-Output "The notary login is not usable: make the keychain profile with  xcrun notarytool store-credentials $NotaryProfile"; exit 1 }
+}
 
 # The compiler writes the path of each source file into the binaries. Building through a path of
 # its own (a drive letter on Windows, a scratch disk image on a Mac) keeps the folders of this
@@ -107,6 +131,15 @@ if ($code -eq 0 -and $onMac) {
 	}
 }
 
+# A signed download: each library carries the Developer ID signature with Apple's timestamp,
+# which the notary service asks for.
+if ($code -eq 0 -and $Sign) {
+	Get-ChildItem -File (Join-Path $outDir "Binaries/Mac") -Filter *.dylib | ForEach-Object {
+		$said = codesign --force --timestamp --sign $identity $_.FullName 2>&1
+		if ($LASTEXITCODE -ne 0) { Write-Output "NOT SIGNED: $($_.Name): $said"; $code = 1 }
+	}
+}
+
 # On a Mac the download is a disk image holding the plugin's folder and a read-me. It is made
 # now and opened, so that what is installed and tested below is what a user copies out of it.
 $installFrom = $outDir
@@ -141,6 +174,39 @@ if ($code -eq 0) {
 
 if ($onMac -and $dmg) {
 	hdiutil detach $dmgMount -force -quiet
+	# The disk image whose copy passed is signed, sent to Apple's notary service and given its
+	# ticket; then macOS is asked what it makes of the image and of each library in it.
+	if ($code -eq 0 -and $Sign) {
+		$notaryLog = Join-Path $logDir "notary.log"
+		$said = codesign --force --timestamp --sign $identity $dmg 2>&1
+		if ($LASTEXITCODE -ne 0) { Write-Output "NOT SIGNED: the disk image: $said"; $code = 1 }
+		if ($code -eq 0) {
+			Write-Output "sending the disk image to Apple's notary service"
+			$sent = Invoke-Logged "xcrun" "notarytool submit `"$dmg`" --keychain-profile `"$NotaryProfile`" --wait" $notaryLog
+			if ($sent -ne 0 -or -not (Select-String -Path $notaryLog -Pattern "^\s*status: Accepted" -Quiet)) {
+				Write-Output "the notary service did not pass the disk image   log: $notaryLog"
+				$submission = (Select-String -Path $notaryLog -Pattern "^\s*id: (\S+)" | Select-Object -First 1).Matches.Groups[1].Value
+				if ($submission) { xcrun notarytool log $submission --keychain-profile $NotaryProfile 2>&1 | Select-Object -First 60 }
+				$code = 1
+			}
+		}
+		if ($code -eq 0) {
+			$checks = @(
+				@{ Name = "the ticket stapled on"; Run = { xcrun stapler staple $dmg } },
+				@{ Name = "the ticket read back"; Run = { xcrun stapler validate $dmg } },
+				@{ Name = "macOS takes the disk image as a notarised download"; Run = { spctl -a -t open --context context:primary-signature $dmg } }
+			)
+			$checks += Get-ChildItem -File (Join-Path $outDir "Binaries/Mac") -Filter *.dylib | ForEach-Object {
+				$library = $_.FullName
+				@{ Name = "$($_.Name) signed and notarised"; Run = { codesign --verify --strict --check-notarization "-R=notarized" $library }.GetNewClosure() }
+			}
+			foreach ($check in $checks) {
+				$said = & $check.Run 2>&1
+				if ($LASTEXITCODE -ne 0) { Write-Output "FAILED: $($check.Name): $said"; $code = 1 }
+			}
+			if ($code -eq 0) { Write-Output ("signed and notarised: the disk image and {0} libraries" -f ($checks.Count - 3)) }
+		}
+	}
 	# A disk image whose copy did not pass is not a download.
 	if ($code -ne 0 -and (Test-Path $dmg)) { Remove-Item -Force $dmg }
 	if ($code -eq 0) { Write-Output ("download: {0} ({1:N1} MB)" -f $dmg, ((Get-Item $dmg).Length / 1MB)) }

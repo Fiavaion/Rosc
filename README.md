@@ -42,10 +42,10 @@ press the **?** button in the panel.
 
 **Ready-built for a Mac (Apple silicon, Unreal Engine 5.8):** a release with a Mac build carries
 `Rosc-<version>-UE5.8-Mac.dmg`. Open it and drag the `Rosc` folder into your project's `Plugins`
-folder. The disk image is not signed with an Apple Developer ID yet, so macOS will not let the
-editor open the libraries until the download mark is off them: run
-`xattr -dr com.apple.quarantine <YourProject>/Plugins/Rosc` in Terminal, then open the project
-(the read-me in the disk image says the same). The build does not run on an Intel Mac.
+folder, then open the project. The disk image is signed and has been checked by Apple (notarised),
+so macOS opens it with no further step. The build does not run on an Intel Mac. A disk image you
+package yourself without an Apple developer certificate is not signed; the read-me in it gives the
+one Terminal command such a copy needs.
 
 **From source:** copy `HostProject/Plugins/Rosc` into your project's `Plugins` folder and open
 the project. The editor offers to build the plugin, which needs a C++ toolchain set up for

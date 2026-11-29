@@ -48,7 +48,8 @@ What was read in the engine's 5.8.4 Mac install before writing this:
 6. **The dmg is not signed with a Developer ID or notarised in this phase.** Both need a paid Apple
    Developer account, which is the owner's decision and still open. What a user has to do because
    of that is measured (Spike #6) and written in the guide. Signing is added to the package script
-   when the owner has an account, not before.
+   when the owner has an account, not before. (It was added on 2026-11-29: see "Changed while
+   building".)
 7. **MP4 on a Mac: Rosc writes it.** A module of its own, `RoscRenderMac`, built for the Mac only,
    holds a Movie Render Graph video writer
    that writes H.264 in an MP4 file through Apple's AVFoundation, which is part of macOS. Draft and
@@ -107,6 +108,25 @@ plugin compiles.
   1.1 s after a 3.2 s load, and the other two models did not load. The helper therefore asks for
   the processor only on a Mac. This departs from the point as the owner signed it; the owner
   accepted it on 2026-11-29.
+- **Point 6, signing (2026-11-29).** The owner has an Apple Developer account, so the package script
+  signs when it is asked to. `tools/package.ps1 -Sign` signs each library in `Binaries/Mac` with the
+  Developer ID Application certificate it finds in the keychain of the Mac it runs on, with Apple's
+  timestamp; makes the dmg and tests the copy taken out of it, as before; and only when that has
+  passed signs the dmg, sends it to Apple's notary service through a keychain profile
+  (`xcrun notarytool store-credentials`), staples the ticket to it and checks what macOS makes of the
+  result. Nothing goes to Apple that has not passed the tests. No name, team or login is written in
+  the repository: the certificate and the profile are the keychain's own. Without `-Sign` the script
+  does what it did, so that someone with no account can still package. The rule, written before the
+  first signed run: Spike #6 (c) is run again on the signed dmg. If a copy that carries the download
+  mark loads in an editor started the Finder way with no Terminal step, the read-me, the guide and
+  the README drop that step and a release carries the signed dmg. If macOS still stops it, the step
+  stays in all three and the result is written here.
+  **Result (2026-11-29, macOS 26.6): it loads.** The notary service accepted the dmg. A copy out of
+  it that carried the download mark on every library was opened in an editor started with `open`:
+  Gatekeeper looked at each of the seven libraries and passed it, all seven loaded, the whole suite
+  passed in that editor (103 of 103), and no Terminal step was needed. The step is out of the read-me's and the guide's instructions and out of the
+  README; the read-me and the guide's list of faults keep it for a copy somebody packaged without a
+  certificate. A signature shows the name on the certificate to anyone who looks at it.
 - **Point 4, the scan for private paths** looks for the repository's folder and the home folder,
   not the user's short name by itself: a short name is too common a run of letters to scan for.
 - **Layered EXR.** The engine's writer of an OpenEXR file in parts brings the editor down on a Mac
@@ -122,8 +142,10 @@ plugin compiles.
   picture, the difference is measured and the test says what it allows on each, with the reason.
 - The MP4 writer is Rosc's own code to keep, in Objective-C++, for the Mac only. If a later engine
   version writes MP4 on a Mac, it is removed in favour of the engine's.
-- Users of the dmg run one Terminal command on the plugin folder (Spike #6 (c)) until the download
-  is signed and notarised.
+- A release's dmg has to be made with `tools/package.ps1 -Sign` on a Mac that holds the certificate
+  and the notary login. The Developer ID certificate runs out and has to be renewed; a dmg signed
+  while it was good keeps working. A dmg packaged without `-Sign` still needs the one Terminal
+  command on the plugin folder (Spike #6 (c)).
 - A VFX Passes file made on a Mac is laid out differently from one made on Windows (one part, and
   the picture's channels unnamed). A pipeline that reads layers by name has to allow for both.
 - On a Mac the engine's one HTTP timeout is the idle time of every request, and its default of

@@ -33,7 +33,7 @@
 <h2 id="install">1. Install and open</h2>
 <p>Rosc works in Unreal Engine 5.8 on Windows, and on a Mac with Apple silicon.</p>
 <ol>
-	<li>Install Rosc to the engine from Fab, or copy the <code>Rosc</code> folder into your project's <code>Plugins</code> folder. On a Mac, Rosc comes as a disk image: open <code>Rosc-…-Mac.dmg</code> and drag the <code>Rosc</code> folder from it into your project's <code>Plugins</code> folder, making that folder if there is none. The disk image is not signed with an Apple developer certificate yet, so before you open the project, run <code>xattr -dr com.apple.quarantine</code> on that <code>Rosc</code> folder in Terminal: type the command and a space, drag the folder from Finder into the Terminal window and press Return. It takes the mark macOS puts on a download off the folder; without it macOS will not let the editor open Rosc's libraries. The read-me in the disk image says the same.</li>
+	<li>Install Rosc to the engine from Fab, or copy the <code>Rosc</code> folder into your project's <code>Plugins</code> folder. On a Mac, Rosc comes as a disk image: open <code>Rosc-…-Mac.dmg</code> and drag the <code>Rosc</code> folder from it into your project's <code>Plugins</code> folder, making that folder if there is none. The disk image of a release is signed and has been checked by Apple, so macOS opens what comes out of it with no further step.</li>
 	<li>In the editor choose <b class="ui">Edit &gt; Plugins</b>, find Rosc under Cinematics, turn it on and restart the editor. The engine plugins it needs for rendering (Movie Render Pipeline and Apple ProRes Media among them) are turned on with it.</li>
 	<li>Open the panel with <b class="ui">Window &gt; Cinematics &gt; Rosc</b>. Dock it beside the viewport; it is laid out to work as a narrow column.</li>
 </ol>
@@ -291,7 +291,7 @@
 <table>
 	<thead><tr><th>What you see</th><th>What to do</th></tr></thead>
 	<tbody>
-		<tr><td>On a Mac the editor stops while it starts, and macOS says a file whose name begins with <code>libUnrealEditor-Rosc</code> was not opened</td><td>The <code>Rosc</code> folder still carries the mark of a download. Close the message, quit the editor, run <code>xattr -dr com.apple.quarantine</code> on the <code>Rosc</code> folder in your project's <code>Plugins</code> folder (in Terminal), and open the project again.</td></tr>
+		<tr><td>On a Mac the editor stops while it starts, and macOS says a file whose name begins with <code>libUnrealEditor-Rosc</code> was not opened</td><td>That copy of Rosc is not signed: it came out of a disk image somebody built without an Apple developer certificate (a release's disk image is signed), and it still carries the mark of a download. Close the message, quit the editor, run <code>xattr -dr com.apple.quarantine</code> on the <code>Rosc</code> folder in your project's <code>Plugins</code> folder (in Terminal), and open the project again.</td></tr>
 		<tr><td>Rosc is not in the Window menu</td><td>Turn the plugin on under Edit &gt; Plugins and restart the editor.</td></tr>
 		<tr><td>The panel says there is no camera</td><td>Press <b class="ui">Add Camera Here</b>, or select a Cine Camera Actor in the level.</td></tr>
 		<tr><td>Peaking draws an edge on everything</td><td>Everything is within the depth of field. Open the iris, use a longer lens or move nearer the subject; the Focus tab shows the near and far limits.</td></tr>

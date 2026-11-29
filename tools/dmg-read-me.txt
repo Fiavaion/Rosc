@@ -13,18 +13,21 @@ To put it in a project
 2. Open your project's folder in Finder. If it has no "Plugins" folder, make one.
 3. Drag the "Rosc" folder from this window into "Plugins", so that you have
    <YourProject>/Plugins/Rosc/Rosc.uplugin.
-4. Let macOS load it (see below). This is needed once for each copy you put in a project.
-5. Open the project, then the panel from Window > Cinematics > Rosc.
+4. Open the project, then the panel from Window > Cinematics > Rosc.
 
-Letting macOS load it
----------------------
-This download is not signed with an Apple developer certificate yet. macOS marks whatever
-comes out of a downloaded disk image, and without that signature it will not let the Unreal
-Editor open Rosc's libraries: the editor stops while it starts, and macOS says that a file
-whose name begins with "libUnrealEditor-Rosc" was not opened.
+If macOS will not open it
+-------------------------
+A disk image from Rosc's releases is signed and has been checked by Apple, and macOS opens
+what comes out of it with no further step.
 
-To take the download mark off the Rosc folder, open Terminal (in Applications > Utilities)
-and run this, with your project's folder in place of <YourProject>:
+A disk image that somebody built without an Apple developer certificate is not signed. macOS
+marks whatever comes out of a downloaded disk image, and without a signature it will not let
+the Unreal Editor open Rosc's libraries: the editor stops while it starts, and macOS says that
+a file whose name begins with "libUnrealEditor-Rosc" was not opened.
+
+For such a copy only: to take the download mark off the Rosc folder, quit the editor, open
+Terminal (in Applications > Utilities) and run this, with your project's folder in place of
+<YourProject>:
 
     xattr -dr com.apple.quarantine <YourProject>/Plugins/Rosc
 
