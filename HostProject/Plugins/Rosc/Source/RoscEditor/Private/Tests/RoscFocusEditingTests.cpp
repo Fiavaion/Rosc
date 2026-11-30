@@ -6,11 +6,16 @@
 #include "CineCameraComponent.h"
 #include "Editor.h"
 #include "EditorModeManager.h"
+#include "Animation/SkeletalMeshActor.h"
+#include "AssetCompilingManager.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "LevelEditor.h"
 #include "LevelEditorViewport.h"
+#include "ShaderCompiler.h"
 #include "SLevelViewport.h"
 #include "LevelSequence.h"
 #include "LevelSequenceEditorBlueprintLibrary.h"
@@ -135,11 +140,9 @@ bool FRoscFocusPullTest::RunTest(const FString& Parameters)
 			Wall->GetStaticMeshComponent()->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
 			Wall->SetActorScale3D(FVector(0.2, 60.0, 60.0));
 			GLevelEditorModeTools().ReceivedFocus(*OtherView, (*OtherView)->Viewport);
+			// A left click at the viewport's centre, through Slate as a hand's is.
+			const auto ClickCentre = [&Slate, &ViewPath]()
 			{
-				TGuardValue<FLevelEditorViewportClient*> FreshEditor(GCurrentLevelEditingViewportClient, nullptr);
-				BeginPickFocus(Camera);
-				TestTrue(TEXT("Picking makes the active viewport the current one"), GCurrentLevelEditingViewportClient == &View);
-				TestTrue(TEXT("Picking gives the active viewport the focus"), GLevelEditorModeTools().GetFocusedViewportClient() == &View);
 				const FGeometry& Geometry = ViewPath.Widgets.Last().Geometry;
 				const FVector2D Centre = Geometry.LocalToAbsolute(Geometry.GetLocalSize() * 0.5f);
 				const FVector2D CursorBefore = Slate.GetCursorPos();
@@ -147,11 +150,56 @@ bool FRoscFocusPullTest::RunTest(const FString& Parameters)
 				Slate.ProcessMouseButtonDownEvent(nullptr, FPointerEvent(0, Centre, Centre, TSet<FKey>({ EKeys::LeftMouseButton }), EKeys::LeftMouseButton, 0.0f, FModifierKeysState()));
 				Slate.ProcessMouseButtonUpEvent(FPointerEvent(0, Centre, Centre, TSet<FKey>(), EKeys::LeftMouseButton, 0.0f, FModifierKeysState()));
 				Slate.SetCursorPos(CursorBefore);
+			};
+			{
+				TGuardValue<FLevelEditorViewportClient*> FreshEditor(GCurrentLevelEditingViewportClient, nullptr);
+				BeginPickFocus(Camera);
+				TestTrue(TEXT("Picking makes the active viewport the current one"), GCurrentLevelEditingViewportClient == &View);
+				TestTrue(TEXT("Picking gives the active viewport the focus"), GLevelEditorModeTools().GetFocusedViewportClient() == &View);
+				ClickCentre();
 			}
 			TestEqual(TEXT("The first click focuses on the wall's face"), GetFocusDistance(Camera), 690.0f, 1.0f);
 			EndPickFocus();
 			// On a Mac the click also selects the wall, and a selected actor that is destroyed is warned of when the selection is next emptied.
 			GEditor->SelectNone(false, true, false);
+
+			// The click focuses on what is drawn under it, collision or none (T-014): a skeletal mesh
+			// with no collision stands in front of the wall, as a MetaHuman does.
+			ASkeletalMeshActor* Figure = World->SpawnActor<ASkeletalMeshActor>(FVector(400.0, 0.0, 0.0), FRotator::ZeroRotator);
+			USkeletalMeshComponent* FigureMesh = Figure->GetSkeletalMeshComponent();
+			FigureMesh->SetSkeletalMeshAsset(LoadObject<USkeletalMesh>(nullptr, TEXT("/Engine/EngineMeshes/SkeletalCube.SkeletalCube")));
+			FigureMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Figure->SetActorScale3D(FVector(1.0, 4.0, 4.0));
+			// A mesh still being built or its shaders still compiling is not drawn yet.
+			FAssetCompilingManager::Get().FinishAllCompilation();
+			GShaderCompilingManager->FinishAllCompilation();
+			// Its pivot is at its base: centre it on the view's ray.
+			const FVector FigureCentre = FigureMesh->Bounds.Origin;
+			Figure->AddActorWorldOffset(FVector(0.0, -FigureCentre.Y, -FigureCentre.Z));
+			View.Invalidate();
+			const float FigureFront = static_cast<float>(FigureMesh->Bounds.GetBox().Min.X);
+			AddInfo(FString::Printf(TEXT("The figure's front is %.1f cm from the camera"), FigureFront));
+			TestTrue(TEXT("The figure stands between the camera and the wall"), FigureFront > 100.0f && FigureFront < 690.0f);
+			BeginPickFocus(Camera);
+			ClickCentre();
+			TestEqual(TEXT("A click on a skeletal mesh with no collision focuses on it, not on the wall behind"), GetFocusDistance(Camera), FigureFront, 5.0f);
+			BeginPickFocus(Camera, true);
+			ClickCentre();
+			TestTrue(TEXT("Pick and Hold on it holds the focus on it"), IsHoldingPoint(Camera) && GetFollowedActor(Camera) == Figure);
+			TestEqual(TEXT("And at its surface"), GetFocusDistance(Camera), FigureFront, 5.0f);
+			EndPickFocus();
+
+			// A click on the empty sky leaves the focus where it was.
+			const float FocusBeforeSky = GetFocusDistance(Camera);
+			View.SetViewRotation(FRotator(89.0, 0.0, 0.0));
+			View.Invalidate();
+			BeginPickFocus(Camera);
+			ClickCentre();
+			TestEqual(TEXT("A click on the sky leaves the focus alone"), GetFocusDistance(Camera), FocusBeforeSky, 0.01f);
+			EndPickFocus();
+			// The clicks went on to select what they were on.
+			GEditor->SelectNone(false, true, false);
+			World->EditorDestroyActor(Figure, false);
 			World->EditorDestroyActor(Wall, false);
 			View.SetViewLocation(ViewLocationBefore);
 			View.SetViewRotation(ViewRotationBefore);

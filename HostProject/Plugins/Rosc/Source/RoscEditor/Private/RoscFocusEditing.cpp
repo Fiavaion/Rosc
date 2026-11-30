@@ -6,8 +6,11 @@
 #include "Channels/MovieSceneFloatChannel.h"
 #include "CineCameraActor.h"
 #include "CineCameraComponent.h"
+#include "Components/SceneCaptureComponent2D.h"
 #include "Editor.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "LevelEditor.h"
 #include "LevelEditorViewport.h"
 #include "LevelSequence.h"
@@ -17,8 +20,10 @@
 #include "MovieSceneSequencePlayer.h"
 #include "SceneDepthPickerMode.h"
 #include "ScopedTransaction.h"
+#include "SceneView.h"
 #include "SLevelViewport.h"
 #include "Sections/MovieSceneFloatSection.h"
+#include "TextureResource.h"
 #include "Tracks/MovieSceneFloatTrack.h"
 #include "RoscCameraPackageComponent.h"
 #include "RoscFocus.h"
@@ -49,20 +54,80 @@ namespace
 		return static_cast<float>(FMath::Max(0.0, FVector::DotProduct(Lens->GetForwardVector(), WorldPoint - Lens->GetComponentLocation())));
 	}
 
-	/** The subject under a point picked in the viewport, found by looking along the view to it. */
-	AActor* FindSubjectAt(const UWorld* World, const FVector& WorldPoint)
+	/** What is drawn under a click in the viewport: the point on its surface, and the actor it belongs to. */
+	struct FDrawnPoint
 	{
-		if (World == nullptr || GCurrentLevelEditingViewportClient == nullptr)
+		bool bFound = false;
+		FVector Location = FVector::ZeroVector;
+		AActor* Subject = nullptr;
+	};
+
+	/** Beyond this the depth under the click is the empty sky, not a surface. */
+	constexpr float SkyDepthCm = 1.0e7f;
+
+	/**
+	 * Finds what the current level viewport draws under the mouse. The depth comes from a picture of
+	 * the scene's depth taken along the ray through the click, and the subject from the viewport's
+	 * hit proxy, so a surface with no collision (a MetaHuman, most skeletal meshes) is found as it
+	 * is seen. The engine's picker traces collision first and goes through such a surface (T-014).
+	 */
+	FDrawnPoint FindDrawnPointUnderCursor(ACineCameraActor* Camera)
+	{
+		FDrawnPoint Drawn;
+		FLevelEditorViewportClient* Client = GCurrentLevelEditingViewportClient;
+		UWorld* World = Client != nullptr ? Client->GetWorld() : nullptr;
+		if (World == nullptr || Client->Viewport == nullptr || !FApp::CanEverRender())
 		{
-			return nullptr;
+			return Drawn;
 		}
-		const FVector Eye = GCurrentLevelEditingViewportClient->GetViewLocation();
-		const FVector Along = (WorldPoint - Eye).GetSafeNormal();
-		FHitResult Hit;
-		FCollisionQueryParams Query(SCENE_QUERY_STAT(RoscPickFocus), true);
-		// A surface with no collision is not found: the point is then kept as a place in the level.
-		const bool bHit = World->LineTraceSingleByChannel(Hit, Eye, WorldPoint + Along * 10.0, ECC_Visibility, Query);
-		return bHit && FVector::Dist(Hit.ImpactPoint, WorldPoint) < 25.0 ? Hit.GetActor() : nullptr;
+		FViewport* Viewport = Client->Viewport;
+		const int32 X = Viewport->GetMouseX();
+		const int32 Y = Viewport->GetMouseY();
+		FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(Viewport, Client->GetScene(), Client->EngineShowFlags).SetRealtimeUpdate(true));
+		const FSceneView* View = Client->CalcSceneView(&ViewFamily);
+		const FViewportCursorLocation Cursor(View, Client, X, Y);
+
+		// A narrow look along the ray: every pixel of it is within a few hundredths of a degree of
+		// the ray, and the centre one is on it. Scene depth is measured along the look, so at the
+		// centre it is the distance along the ray.
+		constexpr int32 Size = 15;
+		UTextureRenderTarget2D* Target = NewObject<UTextureRenderTarget2D>(GetTransientPackage());
+		Target->RenderTargetFormat = RTF_R32f;
+		Target->InitAutoFormat(Size, Size);
+		Target->UpdateResourceImmediate(true);
+
+		USceneCaptureComponent2D* Capture = NewObject<USceneCaptureComponent2D>(GetTransientPackage());
+		Capture->TextureTarget = Target;
+		Capture->CaptureSource = SCS_SceneDepth;
+		Capture->bCaptureEveryFrame = false;
+		Capture->bCaptureOnMovement = false;
+		Capture->FOVAngle = 0.1f;
+		// The camera's own body is not a subject for its lens, and the eye may be inside it.
+		Capture->HiddenActors.Add(Camera);
+		Capture->SetWorldLocationAndRotation(Cursor.GetOrigin(), Cursor.GetDirection().Rotation());
+		Capture->RegisterComponentWithWorld(World);
+		Capture->CaptureScene();
+
+		TArray<FLinearColor> Pixels;
+		FTextureRenderTargetResource* Resource = Target->GameThread_GetRenderTargetResource();
+		const bool bRead = Resource != nullptr && Resource->ReadLinearColorPixels(Pixels) && Pixels.Num() == Size * Size;
+		Capture->DestroyComponent();
+		if (!bRead)
+		{
+			return Drawn;
+		}
+		const float Depth = Pixels[(Size / 2) * Size + Size / 2].R;
+		if (!FMath::IsFinite(Depth) || Depth <= 0.0f || Depth >= SkyDepthCm)
+		{
+			return Drawn;
+		}
+		Drawn.bFound = true;
+		Drawn.Location = Cursor.GetOrigin() + Cursor.GetDirection() * Depth;
+		if (const HActor* ActorProxy = HitProxyCast<HActor>(Viewport->GetHitProxy(X, Y)))
+		{
+			Drawn.Subject = ActorProxy->Actor;
+		}
+		return Drawn;
 	}
 
 	/** Changes a camera's focus settings as one undoable step and redraws the viewports. */
@@ -253,7 +318,9 @@ void Rosc::FocusEditing::BeginPickFocus(ACineCameraActor* Camera, bool bHold)
 		}
 	}
 	FSceneDepthPickerModeModule& Picker = FModuleManager::LoadModuleChecked<FSceneDepthPickerModeModule>(DepthPickerModuleName);
-	Picker.BeginSceneDepthPickingMode(FOnSceneDepthLocationSelected::CreateLambda([](FVector Location)
+	// The picker gives the click, its eyedropper and Escape. The place it finds is not used: it comes
+	// from a collision trace, which goes through what has no collision; the drawn point is found here.
+	Picker.BeginSceneDepthPickingMode(FOnSceneDepthLocationSelected::CreateLambda([](FVector)
 	{
 		ACineCameraActor* Picking = PickingCamera.Get();
 		PickingCamera.Reset();
@@ -261,10 +328,10 @@ void Rosc::FocusEditing::BeginPickFocus(ACineCameraActor* Camera, bool bHold)
 		{
 			return;
 		}
-		// A click on empty sky comes back as the origin.
+		const FDrawnPoint Drawn = FindDrawnPointUnderCursor(Picking);
 		FText Error = LOCTEXT("PickedNothing", "There is nothing there to focus on. Pick a surface in the level.");
-		const bool bFocused = Location != FVector::ZeroVector
-			&& (bPickingToHold ? HoldPoint(Picking, FindSubjectAt(Picking->GetWorld(), Location), Location, Error) : FocusOnPoint(Picking, Location, Error));
+		const bool bFocused = Drawn.bFound
+			&& (bPickingToHold ? HoldPoint(Picking, Drawn.Subject, Drawn.Location, Error) : FocusOnPoint(Picking, Drawn.Location, Error));
 		if (!bFocused)
 		{
 			Rosc::Widgets::Notify(Error, false);
