@@ -74,7 +74,8 @@ The repository holds a small host project (`HostProject/RoscHost.uproject`) that
 tests the plugin. The scripts read the engine's folder from `UE_ROOT` (default
 `D:\Program Files\Epic Games\UE_5.8`, and `/Users/Shared/Epic Games/UE_5.8` on a Mac). The same
 scripts run on both; on a Mac they need PowerShell 7 and Xcode, and are started with `pwsh` in
-place of `powershell`. There `tools/package.ps1` makes the dmg where Windows makes the zip.
+place of `powershell`. There `tools/package.ps1` makes the dmg where Windows makes the zip. On
+Windows it also makes the source-only zip that goes to Fab (ADR-016).
 
 ```powershell
 powershell -File tools/build.ps1                                # build the editor and the plugin
