@@ -20,10 +20,13 @@
 namespace
 {
 	const TCHAR* ClaudeApiVersion = TEXT("2026-10-21");
-	/** Room for the model's thinking and a plan; a plan itself is a few hundred tokens. */
-	constexpr int32 ClaudeMaxTokens = 16000;
-	/** The answer comes in one piece when the model has finished thinking, so the line is quiet until then. */
-	constexpr float ClaudeAnswerSeconds = 180.0f;
+	/**
+	 * Room for the model's thinking and a plan; a plan itself is a few hundred tokens. Models that think
+	 * by default can take 7,000 tokens on a two-mark crane move in a full set, and more than 16,000 on some.
+	 */
+	constexpr int32 ClaudeMaxTokens = 32000;
+	/** The answer comes in one piece when the model has finished thinking, so the line is quiet until then: long enough for all of ClaudeMaxTokens. */
+	constexpr float ClaudeAnswerSeconds = 600.0f;
 
 	const TCHAR* ShotAssistantSystem = TEXT(
 		"You are the shot assistant inside Rosc, a camera department for Unreal Engine used by directors and "

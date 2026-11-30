@@ -164,7 +164,7 @@ bool FRoscAIAssistantTest::RunTest(const FString& Parameters)
 		{
 			const FJsonObject& Body = *State->SentBody;
 			TestEqual(TEXT("The model in the settings is asked"), *Body.GetStringField(TEXT("model")), TEXT("claude-opus-5-5"));
-			TestTrue(TEXT("With room to answer"), Body.GetIntegerField(TEXT("max_tokens")) >= 4000);
+			TestTrue(TEXT("With room for a long think and the plan"), Body.GetIntegerField(TEXT("max_tokens")) >= 32000);
 			TestTrue(TEXT("The assistant is told who it is"), Body.GetStringField(TEXT("system")).Contains(TEXT("shot assistant")));
 			// This model takes neither of these, and refuses a request that has them.
 			TestFalse(TEXT("No sampling settings are sent"), Body.HasField(TEXT("temperature")) || Body.HasField(TEXT("top_p")));
