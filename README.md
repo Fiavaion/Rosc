@@ -17,7 +17,7 @@ Apple silicon.
 | Tab | What you can do |
 |---|---|
 | Camera | Pick a camera body and recording format, a lens kit and a lens; set ISO, shutter angle, ND and T-stop; choose frame lines and a delivery aspect |
-| Grip | Put the camera on a tripod, slider, dolly, jib, telescoping crane, Steadicam, handheld or drone; block a move between marks; see when a move goes past what the gear can do; add operator movement; operate the head from the viewport, from an Android phone or tablet running RoscCam (Rosc's own app, in `RoscCam/`), or from an iPad or iPhone running Unreal VCam; record a take and smooth and stabilise it; bake it to Sequencer |
+| Grip | Put the camera on a tripod, slider, dolly, jib, telescoping crane, Steadicam, handheld or drone; block a move between marks; see when a move goes past what the gear can do; add operator movement; operate the head from the viewport or from an iPad or iPhone running Unreal VCam; record a take and smooth and stabilise it; bake it to Sequencer |
 | Focus | Click a subject to focus on it; keep focus on a point as things move; store marks and rack between them; read near, far and hyperfocal distances |
 | Monitor | Frame lines, safe areas, false colour, zebras, waveform, histogram, focus peaking and a camera data readout in the viewport |
 | Shots | A shot list tied to Sequencer shots, storyboard frames, an overhead plan, and a shot list and camera report to export |
@@ -83,11 +83,6 @@ powershell -File tools/test.ps1 -Filter Rosc.Core.Optics        # some of them
 powershell -File tools/test.ps1 -Rendering                      # include the tests that read pixels
 powershell -File tools/package.ps1 -Rendering                   # package it, install it in a new project, test it there
 ```
-
-The RoscCam app (Android and iOS) is in [`RoscCam/`](RoscCam/); its
-[README](RoscCam/README.md) says how to build it (`tools/build-rosccam.ps1`: the Android app on
-Windows, the iOS app on a Mac) and test it against the editor on the Android emulator or the iOS
-Simulator (`tools/test-rosccam.ps1`).
 
 The design decisions are recorded in [`docs/adr/`](docs/adr/).
 
