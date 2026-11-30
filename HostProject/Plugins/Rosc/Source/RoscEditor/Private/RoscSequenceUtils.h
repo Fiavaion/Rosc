@@ -97,6 +97,13 @@ namespace Rosc::SequenceUtils
 	/** Grows the sequence's playback range to take in a range of ticks, so what was baked there can be played. */
 	void IncludeInPlaybackRange(UMovieScene* MovieScene, const TRange<FFrameNumber>& Range);
 
+	/**
+	 * Grows a sequence that was baked into so that the bake plays to its end: its playback range, its
+	 * camera cut that ended where it did, and, when it is the shot Sequencer is in, the shot in each
+	 * sequence that holds it. Shots that followed it move along by as much, so none is overlapped.
+	 */
+	void IncludeInShot(ULevelSequence* Sequence, const TRange<FFrameNumber>& Range);
+
 	/** The track's one section, covering all time, made if the track is empty. */
 	template <typename SectionType>
 	SectionType* FindOrAddSection(UMovieSceneTrack* Track)

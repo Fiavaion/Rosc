@@ -479,7 +479,7 @@ bool Rosc::GripEditing::BakeMove(ARoscRig* Rig, ULevelSequence* Sequence, FFrame
 	Rig->BakedMarks = Rig->Marks;
 	Rig->BakedOperator = Rig->Operator;
 
-	IncludeInPlaybackRange(MovieScene, MoveRange);
+	IncludeInShot(Sequence, MoveRange);
 	Transaction.Reset();
 	NotifySequencer();
 	return true;
@@ -554,7 +554,7 @@ bool Rosc::GripEditing::BakeTake(ARoscRig* Rig, ULevelSequence* Sequence, FFrame
 		}
 	}
 
-	IncludeInPlaybackRange(MovieScene, TakeRange);
+	IncludeInShot(Sequence, TakeRange);
 	Transaction.Reset();
 	NotifySequencer();
 	return true;

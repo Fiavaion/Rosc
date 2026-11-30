@@ -19,6 +19,7 @@
 #include "MovieSceneSequencePlayer.h"
 #include "MovieSceneToolHelpers.h"
 #include "MovieSceneToolsProjectSettings.h"
+#include "MovieSceneTrack.h"
 #include "ObjectTools.h"
 #include "RoscCameraEditing.h"
 #include "RoscCameraPackageComponent.h"
@@ -383,6 +384,153 @@ bool FRoscShotsThreeShotsTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("With no camera its report has no lens"), MakeShotReport(UncutShots[0]).FocalLength.IsEmpty());
 		}
 	}
+	return true;
+}
+
+/**
+ * A move longer than its shot plays to its end (T-016): baked into a shot made by New Shot, it
+ * lengthens the shot, its camera cut and the sequence the shot is cut into, and moves the next
+ * shot along. The whole sequence is played through the real Sequencer past the shot's old end.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRoscShotsLongMoveTest, "Rosc.Editor.Shots.LongMove", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FRoscShotsLongMoveTest::RunTest(const FString& Parameters)
+{
+	using namespace Rosc::ShotEditing;
+
+	struct FRun
+	{
+		ACineCameraActor* Camera = nullptr;
+		ARoscRig* Dolly = nullptr;
+		TArray<ULevelSequence*> Sequences;
+		double PlayStartSeconds = 0.0;
+	};
+	const TSharedRef<FRun> Run = MakeShared<FRun>();
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	const auto CleanUp = [this, Run, World]()
+	{
+		ULevelSequenceEditorBlueprintLibrary::Pause();
+		ULevelSequenceEditorBlueprintLibrary::CloseLevelSequence();
+		GEditor->SelectNone(false, true, false);
+		if (Run->Dolly != nullptr)
+		{
+			World->EditorDestroyActor(Run->Dolly, false);
+		}
+		if (Run->Camera != nullptr)
+		{
+			World->EditorDestroyActor(Run->Camera, false);
+		}
+		GEditor->ResetTransaction(FText::FromString(TEXT("Rosc long move test")));
+		for (ULevelSequence* Sequence : Run->Sequences)
+		{
+			TestTrue(TEXT("The test's sequence asset is removed"), ObjectTools::DeleteSingleObject(Sequence, false));
+		}
+	};
+
+	ULevelSequenceEditorBlueprintLibrary::CloseLevelSequence();
+	Run->Camera = Rosc::CameraEditing::SpawnCamera(World, FTransform(FRotator::ZeroRotator, FVector(0.0, 0.0, 150.0)));
+	Run->Dolly = Run->Camera != nullptr ? Rosc::GripEditing::PutCameraOnRig(Run->Camera, *Rosc::Rig::FindPreset(TEXT("dolly"))) : nullptr;
+	if (!TestNotNull(TEXT("A camera on a dolly"), Run->Dolly))
+	{
+		CleanUp();
+		return false;
+	}
+	ARoscRig* Dolly = Run->Dolly;
+	constexpr double TravelCm = 300.0;
+	constexpr double MoveSeconds = 11.0;
+	Rosc::GripEditing::EditRig(Dolly, FText::FromString(TEXT("Lock Off")), [](ARoscRig& Rig) { Rig.Operator.Style = ERoscOperatorStyle::LockedOff; });
+	const double StartTravel = Dolly->GetPose().Travel;
+	Rosc::GripEditing::AddMark(Dolly);
+	Rosc::GripEditing::EditRig(Dolly, FText::FromString(TEXT("Move Rig")), [TravelCm](ARoscRig& Rig)
+	{
+		FRoscRigPose Pose = Rig.GetPose();
+		Pose.Travel += TravelCm;
+		Rig.SetPose(Pose);
+	});
+	Rosc::GripEditing::AddMark(Dolly);
+	Rosc::GripEditing::EditRig(Dolly, FText::FromString(TEXT("Time Move")), [MoveSeconds](ARoscRig& Rig) { Rig.Marks[1].Arrival.DurationSeconds = MoveSeconds; });
+	Rosc::GripEditing::GoToMark(Dolly, 0);
+
+	// Two shots of New Shot's length, then the move baked into the first, as the Grip tab does.
+	FText Error;
+	const bool bShots = AddShot(Run->Camera, Error) && AddShot(Run->Camera, Error);
+	for (const FShot& Shot : GetShots())
+	{
+		Run->Sequences.AddUnique(Shot.Sequence);
+	}
+	Run->Sequences.AddUnique(ULevelSequenceEditorBlueprintLibrary::GetCurrentLevelSequence());
+	TArray<FShot> Shots = GetShots();
+	if (!TestTrue(TEXT("Two shots are added"), bShots && Shots.Num() == 2))
+	{
+		AddError(Error.ToString());
+		CleanUp();
+		return false;
+	}
+	const int32 ShotFrames = Shots[0].DurationFrames;
+	const int32 MoveFrames = FMath::RoundToInt32(MoveSeconds * 24.0);
+	TestTrue(TEXT("The move is longer than the shot"), MoveFrames > ShotFrames);
+	GoToShot(Shots[0]);
+	ULevelSequence* Baked = Rosc::GripEditing::BakeMoveToSequencer(Dolly, Error);
+	if (!TestTrue(TEXT("The move is baked into the first shot"), Baked != nullptr && Baked == Shots[0].Sequence))
+	{
+		AddError(Error.ToString());
+		CleanUp();
+		return false;
+	}
+
+	Shots = GetShots();
+	const ULevelSequence* Open = ULevelSequenceEditorBlueprintLibrary::GetCurrentLevelSequence();
+	const UMovieScene* Whole = Open->GetMovieScene();
+	const UMovieScene* Shot = Shots[0].Sequence->GetMovieScene();
+	const FFrameRate TickResolution = Whole->GetTickResolution();
+	const FFrameRate DisplayRate = Whole->GetDisplayRate();
+	const auto ToFrames = [TickResolution, DisplayRate](FFrameNumber Ticks) { return ConvertFrameTime(FFrameTime(Ticks), TickResolution, DisplayRate).RoundToFrame().Value; };
+	TestEqual(TEXT("The first shot runs as long as the move"), Shots[0].DurationFrames, MoveFrames);
+	TestEqual(TEXT("The second shot follows it"), Shots[1].StartFrame.Value, MoveFrames);
+	TestEqual(TEXT("And keeps its length"), Shots[1].DurationFrames, ShotFrames);
+	TestEqual(TEXT("The sequence plays both"), ToFrames(UE::MovieScene::DiscreteExclusiveUpper(Whole->GetPlaybackRange())), MoveFrames + ShotFrames);
+	TestEqual(TEXT("The shot's own range takes in the move"), ToFrames(UE::MovieScene::DiscreteExclusiveUpper(Shot->GetPlaybackRange())), MoveFrames);
+	const UMovieSceneTrack* Cuts = Shot->GetCameraCutTrack();
+	TestTrue(TEXT("The shot is seen through its camera to the move's end"), Cuts != nullptr && Cuts->GetAllSections().Num() == 1
+		&& ToFrames(Cuts->GetAllSections()[0]->GetExclusiveEndFrame()) == MoveFrames);
+	ScrubToShotListFrame(MoveFrames - 1);
+	TestEqual(TEXT("Scrubbed to the move's last frame, the dolly has travelled all of it"), Dolly->GetPose().Travel - StartTravel, TravelCm, 0.5);
+
+	// Played from late in the move, Sequencer plays on past the shot's old end. Sequencer takes in
+	// the new length on its next frame, so the editor runs a few frames first, as before a hand's Space.
+	const int32 PlayFrom = MoveFrames - 30;
+	Run->PlayStartSeconds = FPlatformTime::Seconds();
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Run, PlayFrom]()
+	{
+		if (FPlatformTime::Seconds() - Run->PlayStartSeconds < 0.25)
+		{
+			return false;
+		}
+		ScrubToShotListFrame(PlayFrom);
+		ULevelSequenceEditorBlueprintLibrary::Play();
+		Run->PlayStartSeconds = FPlatformTime::Seconds();
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Run, CleanUp, PlayFrom, MoveFrames, ShotFrames]()
+	{
+		if (FPlatformTime::Seconds() - Run->PlayStartSeconds < 0.5)
+		{
+			return false;
+		}
+		const int32 Frame = ULevelSequenceEditorBlueprintLibrary::GetGlobalPosition().Frame.FloorToFrame().Value;
+		const bool bPlaying = ULevelSequenceEditorBlueprintLibrary::IsPlaying();
+		ULevelSequenceEditorBlueprintLibrary::Pause();
+		AddInfo(FString::Printf(TEXT("Played from frame %d to frame %d"), PlayFrom, Frame));
+		TestTrue(TEXT("Playing goes on past the shot's old end"), bPlaying && Frame > PlayFrom && Frame > ShotFrames);
+
+		// One undo takes the bake away, and the shots are as they were.
+		TestTrue(TEXT("The bake is undone"), GEditor->UndoTransaction());
+		const TArray<FShot> After = GetShots();
+		TestTrue(TEXT("After undo the shots have their old lengths and places"), After.Num() == 2
+			&& After[0].DurationFrames == ShotFrames && After[1].StartFrame.Value == ShotFrames && After[1].DurationFrames == ShotFrames);
+		CleanUp();
+		return true;
+	}));
 	return true;
 }
 

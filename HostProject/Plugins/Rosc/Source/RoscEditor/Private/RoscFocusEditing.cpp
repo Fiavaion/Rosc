@@ -591,7 +591,7 @@ bool BakeRackKeys(ACineCameraActor* Camera, const FRackTarget& Target, double Ra
 	}
 	Section->MarkAsChanged();
 
-	IncludeInPlaybackRange(MovieScene, RackRange);
+	IncludeInShot(Sequence, RackRange);
 	Transaction.Reset();
 	NotifySequencer();
 	return true;
