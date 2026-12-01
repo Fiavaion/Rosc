@@ -150,7 +150,7 @@ plugin compiles.
   the picture's channels unnamed). A pipeline that reads layers by name has to allow for both.
 - On a Mac the engine's one HTTP timeout is the idle time of every request, and its default of
   30 s ends the wait for the shot assistant's answer and a model download that pauses. The
-  plugin's `Config/Mac/MacEngine.ini` sets it to 180 s there, for every HTTP request the editor
+  plugin's `Config/Mac/MacEngine.ini` sets it to 600 s there (the assistant's longest wait), for every HTTP request the editor
   makes while Rosc is on.
 - The RoscCam server takes its port back at once after a stop: macOS holds a closed port for
   about 30 s, so when the plain bind fails and nothing answers on the port, it binds again shared.
