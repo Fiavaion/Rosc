@@ -60,7 +60,9 @@ try {
 	} else {
 		$code = Invoke-Flutter "build apk --$mode"
 		$built = Join-Path $app "build\app\outputs\flutter-apk\app-$mode.apk"
-		$kind = "apk"
+		$kind = if ($Debug) { "apk" }
+			elseif (Test-Path (Join-Path $app "android\key.properties")) { "apk, signed with the release key" }
+			else { "apk, signed with this computer's debug key (no RoscCam/android/key.properties): not for release" }
 	}
 	if ($code -ne 0 -or -not (Test-Path $built)) {
 		Select-String -Path $log -Pattern "error|FAILURE|What went wrong" | Select-Object -First 30 | ForEach-Object { $_.Line }

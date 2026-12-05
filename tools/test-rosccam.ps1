@@ -120,7 +120,9 @@ if ($onMac) {
 	}
 	# Android tells a new full-screen app how to leave full screen, over the picture; say it was seen.
 	& $adb shell settings put secure immersive_mode_confirmations confirmed
-	& $adb install -r -t $apk | Out-Null
+	# A copy signed with the release key would refuse this debug build over it, so the emulator's goes first.
+	& $adb uninstall $package 2>&1 | Out-Null
+	& $adb install -t $apk | Out-Null
 	if ($LASTEXITCODE -ne 0) { Write-Output "The app did not install on the emulator."; exit 1 }
 	& $adb shell am force-stop $package
 	& $adb shell am start -n "$package/.MainActivity" | Out-Null

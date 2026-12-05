@@ -17,7 +17,7 @@ import 'protocol.dart';
 import 'screens.dart';
 
 /// The app's version, as pubspec.yaml gives it, sent to the editor in the hello.
-const String appVersion = '0.1.0';
+const String appVersion = '0.2.0';
 
 /// Held as a camera: landscape, the top of the device to the left (the protocol's hold). Flutter
 /// gives that hold one name on Android and the other on iOS, where its "landscape left" is the
