@@ -35,3 +35,17 @@ __pycache__/
 /notes/
 /evals/
 /tools/evals.ps1
+
+# Environment files, OS files, logs and build output (repository audit, 5 December 2026)
+.env
+.env.local
+.env.*.local
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+*.py[cod]
+.venv/
+build/
+.gradle/
+local.properties
