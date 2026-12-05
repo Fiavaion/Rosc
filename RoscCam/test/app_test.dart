@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import 'dart:async';
+import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:rosccam/link.dart';
@@ -88,6 +90,11 @@ void main() {
     link.dispose();
   });
 
+  test("the version sent to the editor is pubspec.yaml's", () {
+    final version = RegExp(r'^version: (\S+)\+', multiLine: true).firstMatch(File('pubspec.yaml').readAsStringSync())!.group(1);
+    expect(appVersion, version);
+  });
+
   test('frame lines are round the delivered part of the picture', () {
     const picture = Size(960, 540);
     expect(FrameLines.frameIn(picture, 0), Offset.zero & picture, reason: 'no delivery aspect: the whole picture');
@@ -101,6 +108,9 @@ void main() {
 
   testWidgets('the operator pairs, then works the camera from the controls', (tester) async {
     await tester.binding.setSurfaceSize(const Size(915, 412));
+    // A device with a rotation sensor, as a phone has.
+    tester.binding.defaultBinaryMessenger.setMockStreamHandler(
+        const EventChannel('rosccam/rotation'), MockStreamHandler.inline(onListen: (_, sink) => sink.success([0.0, 0.0, 0.0, 1.0])));
     final editor = FakeEditor();
     final controller = RoscCamController();
     await tester.pumpWidget(RoscCamApp(controller: controller));
@@ -111,9 +121,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Pair with Rosc 0.1.0'), findsOneWidget);
     await tester.enterText(find.byType(TextField), '48a21x9');
-    expect(find.text('4821'), findsOneWidget, reason: 'the code takes four digits and nothing else');
-    await tester.tap(find.text('Pair'));
-    expect(editor.sent.last.json, {'code': '4821'});
+    expect(editor.sent.last.json, {'code': '4821'}, reason: 'the code takes four digits and nothing else, and goes at the fourth');
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, isEmpty, reason: 'ready for another try if it was wrong');
 
     editor.say(MessageType.paired, {'paired': true});
     editor.say(MessageType.state, {
@@ -128,7 +137,7 @@ void main() {
     // Every control is a target of 48 or more each way.
     for (final button in tester.widgetList<ButtonStyleButton>(find.bySubtype<ButtonStyleButton>())) {
       final size = tester.getSize(find.byWidget(button));
-      expect(size.width >= minTarget && size.height >= minTarget, isTrue, reason: '${(button.child as Text?)?.data} is $size');
+      expect(size.width >= minTarget && size.height >= minTarget, isTrue, reason: '${button.child} is $size');
     }
 
     await tester.tap(find.text('Operate'));
@@ -148,15 +157,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Recording 3.2 s'), findsOneWidget);
     expect(find.text('Stop'), findsOneWidget);
-    expect(find.textContaining('Pan peaks', skipOffstage: false), findsOneWidget, reason: 'further down the rail');
+    expect(find.textContaining('Pan peaks'), findsOneWidget, reason: 'on the picture, in view');
     expect(find.text('Stop recording first.'), findsOneWidget, reason: 'a refused control says why');
     await tester.tap(find.text('Stop'));
     expect(editor.controls.last, {'action': 'stop'});
 
-    // On a tablet the whole rail fits; on a phone it scrolls to Disconnect.
-    await tester.binding.setSurfaceSize(const Size(1280, 800));
+    // On a small phone held sideways, Disconnect is at the top of the rail, in view.
+    await tester.binding.setSurfaceSize(const Size(640, 360));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Disconnect'));
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.byTooltip('Disconnect'));
     await tester.pumpAndSettle();
     expect(find.text('Editors on this network'), findsOneWidget);
     controller.dispose();

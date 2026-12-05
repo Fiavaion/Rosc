@@ -177,9 +177,12 @@ class _PairScreenState extends State<PairScreen> {
     super.dispose();
   }
 
+  /// Sends the code once it has its four digits, and empties the field for another try: a right
+  /// code moves on to the camera, a wrong one is said under the field.
   void _pair() {
     if (_code.text.length == 4) {
       widget.link.pair(_code.text);
+      _code.clear();
     }
   }
 
@@ -199,18 +202,23 @@ class _PairScreenState extends State<PairScreen> {
                 const SizedBox(height: 8),
                 const Text('Type the four-digit code that the Grip tab in Rosc shows. Until this device is paired, the editor sends it nothing.'),
                 const SizedBox(height: 16),
-                TextField(
-                  controller: _code,
-                  autofocus: true,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(4)],
-                  style: text.headlineMedium,
-                  decoration: const InputDecoration(labelText: 'Code', border: OutlineInputBorder()),
-                  onSubmitted: (_) => _pair(),
-                ),
-                const SizedBox(height: 16),
+                // In one row, so the keyboard that comes up for the code does not cover the buttons.
                 Row(
                   children: [
+                    SizedBox(
+                      width: 180,
+                      child: TextField(
+                        controller: _code,
+                        autofocus: true,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(4)],
+                        style: text.headlineMedium?.copyWith(letterSpacing: 8),
+                        decoration: const InputDecoration(labelText: 'Code', border: OutlineInputBorder()),
+                        onChanged: (_) => _pair(),
+                        onSubmitted: (_) => _pair(),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
                     FilledButton(style: _targetStyle, onPressed: _pair, child: const Text('Pair')),
                     const SizedBox(width: 12),
                     TextButton(style: _targetStyle, onPressed: link.close, child: const Text('Cancel')),
@@ -268,10 +276,24 @@ class _CameraScreenState extends State<CameraScreen> {
   Widget build(BuildContext context) {
     // A screen with a camera housing or round corners keeps the picture clear of them on the left,
     // and gives the controls their whole width inside them on the right.
+    final warnings = widget.link.state.warnings;
     return Scaffold(
       body: Row(
         children: [
-          Expanded(child: SafeArea(top: false, right: false, bottom: false, child: PictureView(link: widget.link))),
+          Expanded(
+            child: SafeArea(
+              top: false,
+              right: false,
+              bottom: false,
+              // Warnings on the picture, where the operator is looking, as a camera's monitor shows them.
+              child: Stack(
+                children: [
+                  Positioned.fill(child: PictureView(link: widget.link)),
+                  if (warnings.isNotEmpty) Positioned(left: 12, top: 12, right: 12, child: WarningList(warnings)),
+                ],
+              ),
+            ),
+          ),
           SizedBox(
             width: railWidth + MediaQuery.paddingOf(context).right,
             child: ControlRail(link: widget.link, motion: widget.motion),
@@ -349,17 +371,74 @@ class FrameLines extends CustomPainter {
   bool shouldRepaint(FrameLines oldDelegate) => oldDelegate.aspect != aspect;
 }
 
-/// The camera's state and the operator's controls, down the side of the picture.
+/// What the gear cannot do, over the top of the picture.
+class WarningList extends StatelessWidget {
+  const WarningList(this.warnings, {super.key});
+  final List<String> warnings;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(color: const Color(0xD9000000), borderRadius: BorderRadius.circular(8)),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final warning in warnings)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(Icons.warning_amber, color: Colors.amber, size: 20, semanticLabel: 'Warning'),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(warning, maxLines: 2, overflow: TextOverflow.ellipsis)),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The camera's state and the operator's controls, down the side of the picture. It fits a phone
+/// held sideways (360 high) without scrolling.
 class ControlRail extends StatelessWidget {
   const ControlRail({super.key, required this.link, required this.motion});
   final EditorLink link;
   final DeviceMotion motion;
 
+  /// Narrower side padding than a button's own, so two-word labels stay on one line.
+  static final ButtonStyle _railStyle = _targetStyle.copyWith(padding: WidgetStateProperty.all(const EdgeInsets.symmetric(horizontal: 8)));
+
+  /// Stop is red, as on a camera: the one control that must be found at a glance during a take.
+  static final ButtonStyle _stopStyle = _railStyle.copyWith(
+    backgroundColor: WidgetStateProperty.all(const Color(0xFFC62828)),
+    foregroundColor: WidgetStateProperty.all(Colors.white),
+  );
+
   Widget _button(String label, VoidCallback? onPressed, {bool primary = false}) {
-    final child = Text(label, textAlign: TextAlign.center);
+    final child = Text(label, textAlign: TextAlign.center, maxLines: 1);
     return primary
-        ? FilledButton(style: _targetStyle, onPressed: onPressed, child: child)
-        : FilledButton.tonal(style: _targetStyle, onPressed: onPressed, child: child);
+        ? FilledButton(style: _railStyle, onPressed: onPressed, child: child)
+        : FilledButton.tonal(style: _railStyle, onPressed: onPressed, child: child);
+  }
+
+  Widget _recordButton() {
+    final state = link.state;
+    if (state.recording) {
+      return FilledButton.icon(style: _stopStyle, onPressed: () => link.control('stop'), icon: const Icon(Icons.stop), label: const Text('Stop'));
+    }
+    return FilledButton.tonalIcon(
+      style: _railStyle,
+      onPressed: state.operating ? () => link.control('record') : null,
+      icon: Icon(Icons.fiber_manual_record, color: state.operating ? Colors.redAccent : null),
+      label: const Text('Record'),
+    );
   }
 
   Future<void> _chooseMark(BuildContext context) async {
@@ -391,7 +470,7 @@ class ControlRail extends StatelessWidget {
     if (state.recording) {
       status = 'Recording ${state.takeSeconds.toStringAsFixed(1)} s';
     } else if (state.operating) {
-      status = state.live ? 'Operating ${state.support}' : 'Operating, but the editor hears no motion';
+      status = state.live ? 'Operating' : 'Operating, but the editor hears no motion';
     } else {
       status = 'Not operating';
     }
@@ -399,57 +478,57 @@ class ControlRail extends StatelessWidget {
       color: colors.surfaceContainer,
       child: SafeArea(
         left: false,
+        // A list still, so a large text size scrolls rather than overflows.
         child: ListView(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
           children: [
-            Text(state.camera.isEmpty ? link.editor : state.camera, style: text.titleMedium),
-            Text(state.support),
-            const SizedBox(height: 4),
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(state.camera.isEmpty ? link.editor : state.camera, style: text.titleMedium, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      if (state.support.isNotEmpty) Text(state.support, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    ],
+                  ),
+                ),
+                IconButton(onPressed: link.close, icon: const Icon(Icons.link_off), tooltip: 'Disconnect'),
+              ],
+            ),
             Text([state.lens, state.tStop, state.focus].where((part) => part.isNotEmpty).join(' · ')),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             Row(
               children: [
                 Icon(state.recording ? Icons.fiber_manual_record : Icons.videocam_outlined,
-                    color: state.recording ? Colors.redAccent : null, semanticLabel: state.recording ? 'Recording' : null),
+                    size: 20, color: state.recording ? Colors.redAccent : null, semanticLabel: state.recording ? 'Recording' : null),
                 const SizedBox(width: 6),
                 Expanded(child: Text(status)),
               ],
             ),
             Text(motion.isPositionTracked ? 'Position tracked by AR' : 'Position not tracked: turning only', style: text.bodySmall),
             if (motion.problem.isNotEmpty) _Problem(motion.problem),
-            const SizedBox(height: 12),
-            GridView.count(
-              crossAxisCount: 2,
+            const SizedBox(height: 10),
+            GridView(
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 2,
+                mainAxisSpacing: 6,
+                crossAxisSpacing: 8,
+                mainAxisExtent: minTarget,
+              ),
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              mainAxisSpacing: 8,
-              crossAxisSpacing: 8,
-              childAspectRatio: 2,
               children: [
                 _button(state.operating ? 'Release' : 'Operate', () => link.control(state.operating ? 'release' : 'operate'), primary: true),
                 _button('Zero', state.operating ? () => link.control('zero') : null),
-                _button(state.recording ? 'Stop' : 'Record', state.operating || state.recording ? () => link.control(state.recording ? 'stop' : 'record') : null),
+                _recordButton(),
                 _button('Bake Take', state.hasTake && !state.recording ? () => link.control('bake') : null),
                 _button('Lens −', () => link.control('lens', {'step': -1})),
                 _button('Lens +', () => link.control('lens', {'step': 1})),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             _button('Rack to Mark', state.marks.isEmpty ? null : () => _chooseMark(context)),
-            for (final warning in state.warnings)
-              Padding(
-                padding: const EdgeInsets.only(top: 10),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(Icons.warning_amber, color: colors.tertiary, semanticLabel: 'Warning'),
-                    const SizedBox(width: 6),
-                    Expanded(child: Text(warning)),
-                  ],
-                ),
-              ),
-            const SizedBox(height: 12),
-            TextButton(style: _targetStyle, onPressed: link.close, child: const Text('Disconnect')),
           ],
         ),
       ),
