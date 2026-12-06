@@ -4,6 +4,8 @@
 /// The departments' panels, each in the place of the control rail while it is open.
 library;
 
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import 'link.dart';
@@ -137,10 +139,12 @@ class DepartmentPanel extends StatelessWidget {
     final state = link.state;
     final catalogue = link.catalogue;
     String percent(double value) => '${value.round()} %';
+    // The scale's slider is in powers of ten, so 1× is in the middle; two figures give round factors.
+    String factor(double power) => math.pow(10, power).toStringAsPrecision(2);
     return [
       Padding(
         padding: const EdgeInsets.only(top: 4),
-        child: Text("Damping acts while operating; the take's settings act when the take is baked.", style: Theme.of(context).textTheme.bodySmall),
+        child: Text("Damping and Scale act while operating; the take's settings act when the take is baked.", style: Theme.of(context).textTheme.bodySmall),
       ),
       ValueSlider(
         label: 'Damping',
@@ -149,6 +153,15 @@ class DepartmentPanel extends StatelessWidget {
         max: 100,
         format: percent,
         onEnd: (value) => link.control('damping', {'percent': value.round()}),
+      ),
+      ValueSlider(
+        label: 'Scale',
+        value: math.log(state.scale.clamp(0.1, 10)) / math.ln10,
+        min: -1,
+        max: 1,
+        step: 0.01,
+        format: (power) => '${factor(power)}×',
+        onEnd: (power) => link.control('scale', {'factor': double.parse(factor(power))}),
       ),
       _Pick('Smoothing', catalogue.smoothings, state.smoothing, (level) => link.control('smoothing', {'level': level})),
       ValueSlider(

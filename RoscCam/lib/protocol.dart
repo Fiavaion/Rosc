@@ -153,6 +153,7 @@ class CameraState {
     this.zoom,
     this.supportId = '',
     this.damping = 0,
+    this.scale = 1,
     this.smoothing = -1,
     this.stabilise = 0,
     this.locks = const {},
@@ -192,6 +193,7 @@ class CameraState {
       zoom: zoom is Map<String, Object?> ? Zoom.fromJson(zoom) : null,
       supportId: text('supportId'),
       damping: number('damping'),
+      scale: number('scale', 1),
       smoothing: index('smoothing'),
       stabilise: number('stabilise'),
       locks: locks is Map<String, Object?> ? {for (final MapEntry(:key, :value) in locks.entries) if (value is bool) key: value} : const {},
@@ -231,6 +233,9 @@ class CameraState {
 
   /// The zoom lens's focal lengths, null while the lens is not a zoom.
   final Zoom? zoom;
+
+  /// How far the support moves for the device's movement, as a factor.
+  final double scale;
 
   /// In percent.
   final double damping;

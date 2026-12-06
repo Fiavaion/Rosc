@@ -344,15 +344,15 @@ void main() {
     await finish(tester, editor, controller);
   });
 
-  testWidgets('the motion panel sets damping, the take and the operator, each slider once when its drag ends', (tester) async {
+  testWidgets('the motion panel sets damping, the scale, the take and the operator, each slider once when its drag ends', (tester) async {
     final state = {
-      'damping': 0, 'smoothing': 2, 'stabilise': 25, 'style': 3, 'intensity': 100, 'take': 1, 'hasTake': false,
+      'damping': 0, 'scale': 1, 'smoothing': 2, 'stabilise': 25, 'style': 3, 'intensity': 100, 'take': 1, 'hasTake': false,
       'locks': {'pan': true, 'tilt': false, 'roll': false, 'position': false},
     };
     final (editor, controller) = await pairedCamera(tester, state);
     await openPanel(tester, 'Motion');
     expectTargets(tester);
-    expect(find.textContaining('Damping acts while operating'), findsOneWidget);
+    expect(find.textContaining('Damping and Scale act while operating'), findsOneWidget);
 
     for (final (label, action) in [('Damping', 'damping'), ('Stabilise', 'stabilise'), ('Intensity', 'intensity')]) {
       await scrollTo(tester, sliderOf(label));
@@ -363,6 +363,14 @@ void main() {
       expect(sent.single!['percent'], isA<int>());
     }
     expect(editor.controls.map((c) => c!['percent']).toList(), everyElement(allOf(greaterThan(0), lessThanOrEqualTo(200))));
+
+    await scrollTo(tester, sliderOf('Scale'), up: true);
+    expect(find.text('1.0×'), findsOneWidget, reason: 'a scale of 1 is the middle of its slider');
+    await tester.drag(sliderOf('Scale'), const Offset(40, 0));
+    await tester.pumpAndSettle();
+    final scaled = editor.controls.where((c) => c?['action'] == 'scale').toList();
+    expect(scaled, hasLength(1), reason: 'Scale is sent once, when the drag ends');
+    expect(scaled.single!['factor'], allOf(greaterThan(1), lessThanOrEqualTo(10)));
 
     editor.sent.clear();
     await scrollTo(tester, find.text('Medium'), up: true);
