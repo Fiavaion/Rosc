@@ -65,13 +65,20 @@ Future<void> loadRoboto() async {
   await loader.load();
 }
 
+/// A device with a rotation sensor, as a phone has, and no AR position.
+void stubDevice(WidgetTester tester) {
+  final messenger = tester.binding.defaultBinaryMessenger;
+  messenger.setMockStreamHandler(
+      const EventChannel('rosccam/rotation'), MockStreamHandler.inline(onListen: (_, sink) => sink.success([0.0, 0.0, 0.0, 1.0])));
+  messenger.setMockStreamHandler(const EventChannel('rosccam/position'), MockStreamHandler.inline(onListen: (_, _) {}));
+}
+
 /// The camera screen of a small phone held sideways, paired with an editor that has sent the
 /// catalogue and [state].
 Future<(FakeEditor, RoscCamController)> pairedCamera(WidgetTester tester, Map<String, Object?> state, {Size size = const Size(640, 360)}) async {
   await tester.runAsync(loadRoboto);
   await tester.binding.setSurfaceSize(size);
-  tester.binding.defaultBinaryMessenger.setMockStreamHandler(
-      const EventChannel('rosccam/rotation'), MockStreamHandler.inline(onListen: (_, sink) => sink.success([0.0, 0.0, 0.0, 1.0])));
+  stubDevice(tester);
   final editor = FakeEditor();
   final controller = RoscCamController();
   await tester.pumpWidget(RoscCamApp(controller: controller));
@@ -202,9 +209,7 @@ void main() {
 
   testWidgets('the operator pairs, then works the camera from the controls', (tester) async {
     await tester.binding.setSurfaceSize(const Size(915, 412));
-    // A device with a rotation sensor, as a phone has.
-    tester.binding.defaultBinaryMessenger.setMockStreamHandler(
-        const EventChannel('rosccam/rotation'), MockStreamHandler.inline(onListen: (_, sink) => sink.success([0.0, 0.0, 0.0, 1.0])));
+    stubDevice(tester);
     final editor = FakeEditor();
     final controller = RoscCamController();
     await tester.pumpWidget(RoscCamApp(controller: controller));
