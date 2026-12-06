@@ -37,6 +37,15 @@
 #include "SocketSubsystem.h"
 #include "Sockets.h"
 
+#if PLATFORM_WINDOWS
+#include "Windows/AllowWindowsPlatformTypes.h"
+THIRD_PARTY_INCLUDES_START
+#include <winsock2.h>
+#include <iphlpapi.h>
+THIRD_PARTY_INCLUDES_END
+#include "Windows/HideWindowsPlatformTypes.h"
+#endif
+
 #define LOCTEXT_NAMESPACE "RoscCamServer"
 
 namespace
@@ -53,6 +62,8 @@ namespace
 	/** A device waiting to be paired sends nothing while its user reads and types the code. */
 	constexpr double PairingSilenceSeconds = 120.0;
 	constexpr double MotionArrivingSeconds = 0.5;
+	/** How long the addresses of this computer are kept before the network is asked again. */
+	constexpr double AddressesKeptSeconds = 2.0;
 	/** Wrong codes a device may type before it is let go and has to connect again for a new one. */
 	constexpr int32 PairingTries = 3;
 	constexpr int32 DeviceNameLength = 40;
@@ -91,6 +102,69 @@ namespace
 		const bool bAnswered = Probe != nullptr && Probe->Connect(*FIPv4Endpoint(FIPv4Address::InternalLoopback, Rosc::Cam::ServerPort).ToInternetAddr());
 		DestroySocket(Probe);
 		return bAnswered;
+	}
+#endif
+
+	/**
+	 * The address this computer's default route leaves from, or empty when it has none. A datagram
+	 * socket is pointed at an address on no network (TEST-NET-1, RFC 5737); nothing is sent.
+	 */
+	FString GetRouteAddress()
+	{
+		FString Text;
+		FSocket* Probe = FUdpSocketBuilder(TEXT("RoscCam route probe")).Build();
+		if (Probe != nullptr && Probe->Connect(*FIPv4Endpoint(FIPv4Address(192, 0, 2, 1), 9).ToInternetAddr()))
+		{
+			const TSharedRef<FInternetAddr> Local = GetSockets()->CreateInternetAddr();
+			Probe->GetAddress(*Local);
+			uint32 Ip = 0;
+			Local->GetIp(Ip);
+			Text = FIPv4Address(Ip).ToString();
+		}
+		DestroySocket(Probe);
+		return Text;
+	}
+
+#if PLATFORM_WINDOWS
+	/**
+	 * The IPv4 addresses of the adapters with no gateway: host-only networks, such as the virtual
+	 * switch of WSL or of a virtual machine, which no other device can reach.
+	 */
+	TArray<FString> GetHostOnlyAddresses()
+	{
+		TArray<FString> Addresses;
+		const ULONG Flags = GAA_FLAG_INCLUDE_GATEWAYS | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER | GAA_FLAG_SKIP_FRIENDLY_NAME;
+		ULONG Size = 0;
+		if (::GetAdaptersAddresses(AF_INET, Flags, nullptr, nullptr, &Size) != ERROR_BUFFER_OVERFLOW)
+		{
+			return Addresses;
+		}
+		TArray<uint8> Buffer;
+		Buffer.SetNumUninitialized(Size);
+		IP_ADAPTER_ADDRESSES* const First = reinterpret_cast<IP_ADAPTER_ADDRESSES*>(Buffer.GetData());
+		if (::GetAdaptersAddresses(AF_INET, Flags, nullptr, First, &Size) != NO_ERROR)
+		{
+			return Addresses;
+		}
+		for (const IP_ADAPTER_ADDRESSES* Adapter = First; Adapter != nullptr; Adapter = Adapter->Next)
+		{
+			if (Adapter->FirstGatewayAddress != nullptr)
+			{
+				continue;
+			}
+			for (const IP_ADAPTER_UNICAST_ADDRESS* Unicast = Adapter->FirstUnicastAddress; Unicast != nullptr; Unicast = Unicast->Next)
+			{
+				const uint8* Bytes = reinterpret_cast<const uint8*>(&reinterpret_cast<const sockaddr_in*>(Unicast->Address.lpSockaddr)->sin_addr);
+				Addresses.Add(FString::Printf(TEXT("%u.%u.%u.%u"), Bytes[0], Bytes[1], Bytes[2], Bytes[3]));
+			}
+		}
+		return Addresses;
+	}
+#else
+	/** Elsewhere the adapters do not say which networks are host-only, so all are offered. */
+	TArray<FString> GetHostOnlyAddresses()
+	{
+		return TArray<FString>();
 	}
 #endif
 
@@ -364,22 +438,27 @@ void URoscCamServer::Unpair()
 
 FString URoscCamServer::GetAddresses()
 {
+	// The Grip tab asks on every frame, and asking the network opens a socket: the answer is kept a while.
+	static FString Text;
+	static double AskedSeconds = -AddressesKeptSeconds;
+	const double Now = FPlatformTime::Seconds();
+	if (Now - AskedSeconds < AddressesKeptSeconds)
+	{
+		return Text;
+	}
+	AskedSeconds = Now;
 	TArray<TSharedPtr<FInternetAddr>> Addresses;
 	GetSockets()->GetLocalAdapterAddresses(Addresses);
-	TArray<FString> Texts;
+	TArray<FString> Adapters;
 	for (const TSharedPtr<FInternetAddr>& Address : Addresses)
 	{
-		if (!Address.IsValid() || Address->GetProtocolType() != FNetworkProtocolTypes::IPv4)
+		if (Address.IsValid() && Address->GetProtocolType() == FNetworkProtocolTypes::IPv4)
 		{
-			continue;
-		}
-		const FString Text = Address->ToString(false);
-		if (!Text.StartsWith(TEXT("127.")) && !Text.StartsWith(TEXT("169.254.")))
-		{
-			Texts.AddUnique(Text);
+			Adapters.Add(Address->ToString(false));
 		}
 	}
-	return FString::Join(Texts, TEXT(", "));
+	Text = FString::Join(Rosc::Cam::ChooseAddresses(Adapters, GetHostOnlyAddresses(), GetRouteAddress()), TEXT(", "));
+	return Text;
 }
 
 bool URoscCamServer::Tick(float DeltaSeconds)

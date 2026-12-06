@@ -151,4 +151,31 @@ bool FRoscCamCameraTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRoscCamAddressesTest, "Rosc.Core.Cam.Addresses", EAutomationTestFlags::EngineFilter | EAutomationTestFlags::EditorContext)
+
+bool FRoscCamAddressesTest::RunTest(const FString& Parameters)
+{
+	using namespace Rosc::Cam;
+
+	const auto Joined = [](const TArray<FString>& Addresses) { return FString::Join(Addresses, TEXT(", ")); };
+	const TArray<FString> None;
+	// A computer with a host-only virtual switch, listed before its Wi-Fi.
+	const TArray<FString> Adapters = { FString(TEXT("172.28.80.1")), FString(TEXT("192.168.0.20")), FString(TEXT("127.0.0.1")), FString(TEXT("169.254.10.2")) };
+	const TArray<FString> HostOnly = { FString(TEXT("172.28.80.1")) };
+	const FString Route(TEXT("192.168.0.20"));
+	TestEqual(TEXT("a host-only address, loopback and link-local are not offered"), Joined(ChooseAddresses(Adapters, HostOnly, Route)), Route);
+	TestEqual(TEXT("nor without a default route"), Joined(ChooseAddresses(Adapters, HostOnly, FString())), Route);
+
+	const TArray<FString> TwoNetworks = { FString(TEXT("10.0.0.5")), Route };
+	TestEqual(TEXT("the default route's address comes first"), Joined(ChooseAddresses(TwoNetworks, None, Route)), FString(TEXT("192.168.0.20, 10.0.0.5")));
+	const TArray<FString> OtherNetwork = { FString(TEXT("10.0.0.5")) };
+	TestEqual(TEXT("and is offered when no adapter lists it"), Joined(ChooseAddresses(OtherNetwork, None, Route)), FString(TEXT("192.168.0.20, 10.0.0.5")));
+	TestEqual(TEXT("a route from no address is not offered"), Joined(ChooseAddresses(TwoNetworks, None, TEXT("0.0.0.0"))), FString(TEXT("10.0.0.5, 192.168.0.20")));
+
+	TestEqual(TEXT("on host-only networks alone, they are offered all the same"), Joined(ChooseAddresses(HostOnly, HostOnly, FString())), FString(TEXT("172.28.80.1")));
+	const TArray<FString> Loopback = { FString(TEXT("127.0.0.1")) };
+	TestTrue(TEXT("with no network, nothing is offered"), ChooseAddresses(Loopback, None, FString()).IsEmpty());
+	return true;
+}
+
 #endif

@@ -147,3 +147,29 @@ FString Rosc::Cam::MakePairingCode(FRandomStream& Random)
 {
 	return FString::Printf(TEXT("%04d"), Random.RandRange(0, 9999));
 }
+
+TArray<FString> Rosc::Cam::ChooseAddresses(TConstArrayView<FString> Adapters, TConstArrayView<FString> HostOnly, const FString& Route)
+{
+	const auto IsOnNetwork = [](const FString& Address)
+	{
+		return !Address.IsEmpty() && Address != TEXT("0.0.0.0") && !Address.StartsWith(TEXT("127.")) && !Address.StartsWith(TEXT("169.254."));
+	};
+	TArray<FString> All;
+	TArray<FString> Reachable;
+	if (IsOnNetwork(Route) && !HostOnly.Contains(Route))
+	{
+		Reachable.Add(Route);
+	}
+	for (const FString& Address : Adapters)
+	{
+		if (IsOnNetwork(Address))
+		{
+			All.AddUnique(Address);
+			if (!HostOnly.Contains(Address))
+			{
+				Reachable.AddUnique(Address);
+			}
+		}
+	}
+	return Reachable.IsEmpty() ? All : Reachable;
+}

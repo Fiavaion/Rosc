@@ -86,4 +86,13 @@ namespace Rosc::Cam
 
 	/** A four-digit code for pairing a device, such as "4821". */
 	ROSCCORE_API FString MakePairingCode(FRandomStream& Random);
+
+	/**
+	 * The addresses of this computer to offer a device, from what the network reports: the IPv4
+	 * addresses of its adapters, those of them on a host-only network (the virtual switch of WSL or
+	 * of a virtual machine, which no other device can reach), and the address the default route
+	 * leaves from, or empty. Loopback, link-local and host-only addresses are left out, and the
+	 * default route's comes first. When that leaves none, the adapters' are all offered.
+	 */
+	ROSCCORE_API TArray<FString> ChooseAddresses(TConstArrayView<FString> Adapters, TConstArrayView<FString> HostOnly, const FString& Route);
 }

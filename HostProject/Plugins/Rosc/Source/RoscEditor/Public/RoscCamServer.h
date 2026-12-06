@@ -60,7 +60,7 @@ public:
 	/** Lets go of the device, paired or not. */
 	void Unpair();
 
-	/** The addresses of this computer that a device on the network can reach, as text. */
+	/** The addresses of this computer that a device on the network can reach, the default route's first, as text. */
 	static FString GetAddresses();
 
 	/** Reads and answers the device, and sends it the picture and state. Done every editor tick. */
