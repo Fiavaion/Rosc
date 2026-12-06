@@ -89,6 +89,22 @@ namespace
 		Rig.SetPose(Pose);
 	}
 
+	/**
+	 * Makes an edit to the rig. While a device operates it, the undo step goes back to where the
+	 * support was, not to a pose the device held it in on the way.
+	 */
+	void EditRigAsOperated(ARoscRig* Rig, const FText& Description, TFunctionRef<void()> Edit)
+	{
+		if (URoscOperatingSubsystem* Operating = URoscOperatingSubsystem::Get())
+		{
+			Operating->EditOperatedRig(Rig, Description, Edit);
+		}
+		else
+		{
+			Edit();
+		}
+	}
+
 }
 
 void SRoscGripTab::Construct(const FArguments& InArgs, const TSharedRef<FRoscCameraTarget>& InTarget)
@@ -167,7 +183,8 @@ void SRoscGripTab::RebuildLayout()
 					LOCTEXT("MarkPositionToolTip", "Store where the support is now as the next mark. A move runs from each mark to the one after it."),
 					FOnClicked::CreateSPLambda(this, [this]
 					{
-						Rosc::GripEditing::AddMark(GetRig());
+						ARoscRig* Rig = GetRig();
+						EditRigAsOperated(Rig, LOCTEXT("AddMark", "Mark Position"), [Rig] { Rosc::GripEditing::AddMark(Rig); });
 						return FReply::Handled();
 					}));
 			MarkPositionButton = MarkPosition;
@@ -336,7 +353,14 @@ TSharedRef<SWidget> SRoscGripTab::BuildMarkRow(int32 MarkIndex)
 				FText::Format(LOCTEXT("MarkButtonToolTip", "Put the support on mark {0}."), Number),
 				FOnClicked::CreateSPLambda(this, [this, MarkIndex]
 				{
-					Rosc::GripEditing::GoToMark(GetRig(), MarkIndex);
+					ARoscRig* Rig = GetRig();
+					EditRigAsOperated(Rig, LOCTEXT("GoToMark", "Go to Mark"), [Rig, MarkIndex] { Rosc::GripEditing::GoToMark(Rig, MarkIndex); });
+					URoscOperatingSubsystem* Operating = URoscOperatingSubsystem::Get();
+					if (Operating != nullptr && Rig != nullptr && Operating->GetOperatedRig() == Rig)
+					{
+						// The device's hold now is the mark, so the operator carries on from it without a jump.
+						Operating->Zero();
+					}
 					return FReply::Handled();
 				}))
 		]
@@ -348,7 +372,8 @@ TSharedRef<SWidget> SRoscGripTab::BuildMarkRow(int32 MarkIndex)
 				FText::Format(LOCTEXT("RemarkToolTip", "Move mark {0} to where the support is now."), Number),
 				FOnClicked::CreateSPLambda(this, [this, MarkIndex]
 				{
-					Rosc::GripEditing::UpdateMark(GetRig(), MarkIndex);
+					ARoscRig* Rig = GetRig();
+					EditRigAsOperated(Rig, LOCTEXT("UpdateMark", "Move Mark Here"), [Rig, MarkIndex] { Rosc::GripEditing::UpdateMark(Rig, MarkIndex); });
 					return FReply::Handled();
 				}))
 		]
@@ -360,7 +385,8 @@ TSharedRef<SWidget> SRoscGripTab::BuildMarkRow(int32 MarkIndex)
 			MakeIconButton("Icons.Delete", FText::Format(LOCTEXT("RemoveMarkToolTip", "Remove mark {0}"), Number), FOnClicked::CreateSPLambda(this, [this, MarkIndex]
 			{
 				MarkRowFocus.RowRemoved(MarkIndex);
-				Rosc::GripEditing::RemoveMark(GetRig(), MarkIndex);
+				ARoscRig* Rig = GetRig();
+				EditRigAsOperated(Rig, LOCTEXT("RemoveMark", "Remove Mark"), [Rig, MarkIndex] { Rosc::GripEditing::RemoveMark(Rig, MarkIndex); });
 				return FReply::Handled();
 			}))
 		];
@@ -1129,7 +1155,12 @@ TSharedRef<SWidget> SRoscGripTab::MakeOperatorMenu()
 			FUIAction(
 				FExecuteAction::CreateSPLambda(this, [this, Style]
 				{
-					Rosc::GripEditing::EditRig(GetRig(), LOCTEXT("ChangeOperator", "Change Operator"), [Style](ARoscRig& Rig) { Rig.Operator.Style = Style; });
+					ARoscRig* Rig = GetRig();
+					const FText Description = LOCTEXT("ChangeOperator", "Change Operator");
+					EditRigAsOperated(Rig, Description, [Rig, &Description, Style]
+					{
+						Rosc::GripEditing::EditRig(Rig, Description, [Style](ARoscRig& Edited) { Edited.Operator.Style = Style; });
+					});
 				}),
 				FCanExecuteAction(),
 				FIsActionChecked::CreateSPLambda(this, [this, Style]
@@ -1150,11 +1181,12 @@ TSharedRef<SWidget> SRoscGripTab::MakeRigSpinBox(FSpinBoxArgs Args, TFunction<fl
 		const ARoscRig* Rig = GetRig();
 		return Rig != nullptr ? GetValue(*Rig) : 0.0f;
 	});
-	Args.SaveForUndo = [this]
+	Args.SaveForUndo = [this, Description = Args.TransactionName]
 	{
 		if (ARoscRig* Rig = GetRig())
 		{
-			Rig->Modify();
+			// Inside the drag's undo step, which this joins.
+			EditRigAsOperated(Rig, Description, [Rig] { Rig->Modify(); });
 		}
 	};
 	Args.OnDrag = [this, SetValue](float NewValue)
@@ -1167,7 +1199,11 @@ TSharedRef<SWidget> SRoscGripTab::MakeRigSpinBox(FSpinBoxArgs Args, TFunction<fl
 	};
 	Args.OnCommit = [this, SetValue, Description = Args.TransactionName](float NewValue)
 	{
-		Rosc::GripEditing::EditRig(GetRig(), Description, [&SetValue, NewValue](ARoscRig& Rig) { SetValue(Rig, NewValue); });
+		ARoscRig* Rig = GetRig();
+		EditRigAsOperated(Rig, Description, [Rig, &Description, &SetValue, NewValue]
+		{
+			Rosc::GripEditing::EditRig(Rig, Description, [&SetValue, NewValue](ARoscRig& Edited) { SetValue(Edited, NewValue); });
+		});
 	};
 	return MakeSpinBox(MoveTemp(Args));
 }

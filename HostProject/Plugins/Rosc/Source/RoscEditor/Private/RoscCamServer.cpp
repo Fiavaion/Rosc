@@ -1084,7 +1084,7 @@ bool URoscCamServer::HandleMotionControl(const FString& Action, const FJsonObjec
 		bOk = true;
 	};
 	// The operator's settings are the rig's, each changed as one undo step as in the Grip tab.
-	const auto EditOperator = [Rig, &bOk, &Message](const FText& Description, TFunctionRef<void(FRoscOperator&)> Edit, bool bNeedsOperator)
+	const auto EditOperator = [Operating, Rig, &bOk, &Message](const FText& Description, TFunctionRef<void(FRoscOperator&)> Edit, bool bNeedsOperator)
 	{
 		if (Rig == nullptr)
 		{
@@ -1097,7 +1097,10 @@ bool URoscCamServer::HandleMotionControl(const FString& Action, const FJsonObjec
 		}
 		else
 		{
-			Rosc::GripEditing::EditRig(Rig, Description, [&Edit](ARoscRig& Edited) { Edit(Edited.Operator); });
+			Operating->EditOperatedRig(Rig, Description, [Rig, &Description, &Edit]
+			{
+				Rosc::GripEditing::EditRig(Rig, Description, [&Edit](ARoscRig& Edited) { Edit(Edited.Operator); });
+			});
 			bOk = true;
 		}
 	};

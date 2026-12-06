@@ -509,4 +509,96 @@ bool FRoscOperateShowOnDeviceTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+/**
+ * The Grip tab's marks while a device operates the support: a mark is where the device holds it,
+ * and undone, each step goes back to where the support was, not to a pose the device passed through.
+ * Go to Mark zeroes the device there, so the support turns on from the mark.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRoscOperateGripMarksTest, "Rosc.Editor.Operate.GripMarks", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FRoscOperateGripMarksTest::RunTest(const FString& Parameters)
+{
+	URoscOperatingSubsystem* Operating = URoscOperatingSubsystem::Get();
+	ILiveLinkClient* Client = GetLiveLinkClient();
+	if (!TestNotNull(TEXT("Live Link is on"), Client))
+	{
+		return false;
+	}
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	ACineCameraActor* Camera = nullptr;
+	ARoscRig* Rig = MakeTripod(World, Camera);
+	const TSharedRef<FTestDeviceSource> Source = FTestDeviceSource::Add(*Client);
+	ON_SCOPE_EXIT
+	{
+		Operating->StopOperating();
+		Source->Remove();
+		RemoveTripod(World, Camera);
+		GEditor->ResetTransaction(FText::FromString(TEXT("Rosc grip marks test")));
+	};
+	if (!TestNotNull(TEXT("A camera on a tripod"), Rig))
+	{
+		return false;
+	}
+
+	const TSharedRef<FRoscCameraTarget> Target = MakeShared<FRoscCameraTarget>();
+	Target->SetCamera(Camera);
+	const TSharedRef<SRoscGripTab> Tab = SNew(SRoscGripTab, Target);
+	const auto Click = [this, &Tab](const TCHAR* Label)
+	{
+		Tab->Tick(FGeometry(), FPlatformTime::Seconds(), 0.0f);
+		Tab->SlatePrepass(1.0f);
+		const TSharedPtr<SButton> Button = FindButtonShowing(Tab, Label);
+		if (TestNotNull(*FString::Printf(TEXT("The tab has %s"), Label), Button.Get()))
+		{
+			Button->SimulateClick();
+		}
+	};
+	const auto Hold = [&Source, Operating](double Yaw)
+	{
+		Source->Hold(FRotator(0.0, Yaw, 0.0));
+		Operating->Update();
+	};
+	const double Pan = Rig->GetPose().Pan;
+
+	FText Error;
+	Source->Hold(FRotator::ZeroRotator);
+	TestTrue(TEXT("The tripod is operated from the device"), Operating->StartOperating(Rig, TestDevice, Error));
+	Operating->Update();
+	Hold(30.0);
+	Click(TEXT("Mark Position"));
+	Hold(50.0);
+	Click(TEXT("Mark Position"));
+	if (!TestEqual(TEXT("Mark Position while operating stores a mark each time"), Rig->Marks.Num(), 2))
+	{
+		return false;
+	}
+	TestEqual(TEXT("where the device holds the support"), Rig->Marks[1].Pose.Pan, Pan + 50.0, 0.01);
+	Hold(70.0);
+	Click(TEXT("Re-mark"));
+	TestEqual(TEXT("Re-mark while operating moves the first mark to where the device holds the support"), Rig->Marks[0].Pose.Pan, Pan + 70.0, 0.01);
+	Hold(80.0);
+	Click(TEXT("Mark 2"));
+	Hold(90.0);
+	TestEqual(TEXT("Go to Mark puts the support on the mark, with the device held elsewhere"), Rig->GetPose().Pan, Pan + 50.0, 0.01);
+	Hold(100.0);
+	TestEqual(TEXT("and it turns on from the mark as the device turns"), Rig->GetPose().Pan, Pan + 60.0, 0.01);
+
+	Operating->StopOperating();
+	// Each undo, and where it leaves the support and its first mark (none: no mark), from where it was before operating.
+	const auto Undo = [this, Rig, Pan](const TCHAR* What, double SupportPan, TOptional<double> MarkPan)
+	{
+		const bool bUndone = GEditor->UndoTransaction();
+		const TOptional<double> Mark = Rig->Marks.IsEmpty() ? TOptional<double>() : TOptional<double>(Rig->Marks[0].Pose.Pan - Pan);
+		const double Support = Rig->GetPose().Pan - Pan;
+		TestTrue(*FString::Printf(TEXT("%s: the support at %.2f, the mark at %s"), What, Support, Mark.IsSet() ? *FString::SanitizeFloat(Mark.GetValue()) : TEXT("none")),
+			bUndone && FMath::IsNearlyEqual(Support, SupportPan, 0.01) && Mark.IsSet() == MarkPan.IsSet() && (!Mark.IsSet() || FMath::IsNearlyEqual(Mark.GetValue(), MarkPan.GetValue(), 0.01)));
+	};
+	Undo(TEXT("Operating is undone"), 50.0, 70.0);
+	Undo(TEXT("then going to the mark"), 70.0, 70.0);
+	Undo(TEXT("then the re-mark, back to where the support was"), 50.0, 30.0);
+	Undo(TEXT("then the second mark"), 30.0, 30.0);
+	Undo(TEXT("then the first, back to where the support was before operating"), 0.0, TOptional<double>());
+	return true;
+}
+
 #endif
