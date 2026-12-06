@@ -2,7 +2,9 @@
 
 RoscCam makes a phone or tablet the camera of a Rosc shot. It shows the camera's picture, turns the
 camera's support as you turn the device, and carries the controls for a take: Operate, Zero, Record,
-Bake Take, the next and previous lens of the kit, and a rack to a focus mark. How it talks to the
+Bake Take, the next and previous lens of the kit, and a rack to a focus mark. Its panels carry the
+Rosc panel's controls for the camera and its support, the lens, the motion, and the positions a
+move goes through. How it talks to the
 editor is in [docs/rosccam-protocol.md](../docs/rosccam-protocol.md); why it is built this way is in
 [ADR-014](../docs/adr/ADR-014-rosccam-app.md). How to use it is in the Rosc user guide.
 
@@ -81,6 +83,7 @@ paid developer account and which this project does not have. Type the address th
 | `lib/finder.dart` | Hears the editors' announcements on the network |
 | `lib/device.dart` | What the device's own code gives: rotation, AR position, name |
 | `lib/screens.dart` | Find an editor, pair, and the camera screen |
+| `lib/panels.dart` | The panels that take the control rail's place: camera, lens, motion, positions, warnings |
 | `android/.../MainActivity.kt`, `ArPosition.kt` | Android's side of `lib/device.dart` |
 | `ios/Runner/AppDelegate.swift`, `Motion.swift`, `ArPosition.swift` | iOS's side of `lib/device.dart` |
 
