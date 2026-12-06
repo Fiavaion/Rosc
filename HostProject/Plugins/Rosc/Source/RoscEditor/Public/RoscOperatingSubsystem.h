@@ -6,6 +6,7 @@
 #include "Containers/Ticker.h"
 #include "CoreMinimal.h"
 #include "EditorSubsystem.h"
+#include "EditorUndoClient.h"
 #include "Misc/FrameNumber.h"
 #include "RoscMove.h"
 #include "RoscTake.h"
@@ -24,7 +25,7 @@ class ULevelSequence;
 class ILiveLinkClient;
 
 UCLASS()
-class ROSCEDITOR_API URoscOperatingSubsystem : public UEditorSubsystem
+class ROSCEDITOR_API URoscOperatingSubsystem : public UEditorSubsystem, public FEditorUndoClient
 {
 	GENERATED_BODY()
 
@@ -144,6 +145,11 @@ public:
 	void Update();
 
 private:
+	// FEditorUndoClient: an undo or redo that changes the operated rig.
+	virtual bool MatchesContext(const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts) const override;
+	virtual void PostUndo(bool bSuccess) override;
+	virtual void PostRedo(bool bSuccess) override { PostUndo(bSuccess); }
+
 	bool Tick(float DeltaSeconds);
 	void SampleDevice();
 	void RecordFrames();

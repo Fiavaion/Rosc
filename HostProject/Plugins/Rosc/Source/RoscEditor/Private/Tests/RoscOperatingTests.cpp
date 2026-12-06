@@ -665,6 +665,18 @@ bool FRoscOperateGripMarksTest::RunTest(const FString& Parameters)
 	Undo(TEXT("then the re-mark, back to where the support was"), 50.0, 30.0);
 	Undo(TEXT("then the second mark"), 30.0, 30.0);
 	Undo(TEXT("then the first, back to where the support was before operating"), 0.0, TOptional<double>());
+
+	// A mark undone while the device still operates: operating is then undone to where the support was before it.
+	Source->Hold(FRotator::ZeroRotator);
+	TestTrue(TEXT("The tripod is operated again"), Operating->StartOperating(Rig, TestDevice, Error));
+	Operating->Update();
+	Hold(30.0);
+	Click(TEXT("Mark Position"));
+	Hold(40.0);
+	TestTrue(TEXT("The mark is undone while operating"), GEditor->UndoTransaction() && Rig->Marks.IsEmpty());
+	Hold(60.0);
+	Operating->StopOperating();
+	Undo(TEXT("Operating is undone after a mark was undone during it"), 0.0, TOptional<double>());
 	return true;
 }
 

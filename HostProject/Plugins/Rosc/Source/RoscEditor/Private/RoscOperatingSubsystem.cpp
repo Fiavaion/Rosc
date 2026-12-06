@@ -153,6 +153,7 @@ void URoscOperatingSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &URoscOperatingSubsystem::Tick));
 	CameraMovedHandle = FEditorDelegates::OnEditorCameraMoved.AddUObject(this, &URoscOperatingSubsystem::OnViewportCameraMoved);
 	CameraStoppedHandle = GEditor->OnEndCameraMovement().AddUObject(this, &URoscOperatingSubsystem::OnViewportCameraStopped);
+	GEditor->RegisterForUndo(this);
 }
 
 void URoscOperatingSubsystem::Deinitialize()
@@ -164,6 +165,7 @@ void URoscOperatingSubsystem::Deinitialize()
 	if (GEditor != nullptr)
 	{
 		GEditor->OnEndCameraMovement().Remove(CameraStoppedHandle);
+		GEditor->UnregisterForUndo(this);
 	}
 	Super::Deinitialize();
 }
@@ -260,6 +262,21 @@ void URoscOperatingSubsystem::EditOperatedRig(ARoscRig* Rig, const FText& Descri
 	Rig->SetPose(Driven);
 	Edit();
 	PoseBeforeOperating = Rig->GetPose();
+}
+
+bool URoscOperatingSubsystem::MatchesContext(const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts) const
+{
+	const ARoscRig* Rig = OperatedRig.Get();
+	return Rig != nullptr && TransactionObjectContexts.ContainsByPredicate([Rig](const TPair<UObject*, FTransactionObjectEvent>& Changed) { return Changed.Key == Rig; });
+}
+
+void URoscOperatingSubsystem::PostUndo(bool bSuccess)
+{
+	// The step put the rig where it was kept for undo (EditOperatedRig), which is where StopOperating's step now starts from.
+	if (const ARoscRig* Rig = OperatedRig.Get())
+	{
+		PoseBeforeOperating = Rig->GetPose();
+	}
 }
 
 bool URoscOperatingSubsystem::StartRecording(FText& OutError)
