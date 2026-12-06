@@ -791,7 +791,8 @@ void URoscCamServer::HandleControl(const FString& Json)
 
 	bool bOk = false;
 	FText Message;
-	if (!HandleTakeControl(Action, *Control, bOk, Message) && !HandleCameraControl(Action, *Control, bOk, Message))
+	if (!HandleTakeControl(Action, *Control, bOk, Message) && !HandleCameraControl(Action, *Control, bOk, Message)
+		&& !HandleMotionControl(Action, *Control, bOk, Message))
 	{
 		Message = FText::Format(LOCTEXT("UnknownControl", "This editor does not know the control \"{0}\". Update Rosc."), FText::FromString(Action));
 	}
@@ -873,6 +874,11 @@ bool URoscCamServer::HandleTakeControl(const FString& Action, const FJsonObject&
 			bOk = true;
 			Message = FText::Format(LOCTEXT("TakeBaked", "Take baked into {0}."), FText::FromString(Sequence->GetName()));
 		}
+	}
+	else if (Action == TEXT("discard"))
+	{
+		Operating->DiscardTake();
+		bOk = true;
 	}
 	else if (Action == TEXT("rack"))
 	{
@@ -1018,6 +1024,123 @@ bool URoscCamServer::HandleCameraControl(const FString& Action, const FJsonObjec
 					Rosc::GripEditing::TakeCameraOffRig(TheCamera);
 					bOk = true;
 				}
+			}
+		}
+	}
+	else
+	{
+		return false;
+	}
+	return true;
+}
+
+bool URoscCamServer::HandleMotionControl(const FString& Action, const FJsonObject& Control, bool& bOk, FText& Message)
+{
+	URoscOperatingSubsystem* Operating = URoscOperatingSubsystem::Get();
+	ARoscRig* Rig = Rosc::GripEditing::FindRig(Camera.Get());
+	// The take's processing only changes how the take will be baked, so, as in the Grip tab, it is not an undo step.
+	const auto EditProcessing = [Operating, &bOk](TFunctionRef<void(FRoscTakeProcessing&)> Edit)
+	{
+		FRoscTakeProcessing Processing = Operating->GetProcessing();
+		Edit(Processing);
+		Operating->SetProcessing(Processing);
+		bOk = true;
+	};
+	// The operator's settings are the rig's, each changed as one undo step as in the Grip tab.
+	const auto EditOperator = [Rig, &bOk, &Message](const FText& Description, TFunctionRef<void(FRoscOperator&)> Edit, bool bNeedsOperator)
+	{
+		if (Rig == nullptr)
+		{
+			Message = LOCTEXT("NoRig", "The camera is not on a support. Put it on one in the Grip tab.");
+		}
+		else if (bNeedsOperator && Rig->Operator.Style == ERoscOperatorStyle::LockedOff)
+		{
+			// The Grip tab greys these out for a locked-off camera.
+			Message = LOCTEXT("LockedOff", "A locked-off camera has no operator. Choose another style first.");
+		}
+		else
+		{
+			Rosc::GripEditing::EditRig(Rig, Description, [&Edit](ARoscRig& Edited) { Edit(Edited.Operator); });
+			bOk = true;
+		}
+	};
+	double Number = 0.0;
+	int32 Index = 0;
+
+	if (Action == TEXT("damping"))
+	{
+		if (ReadNumber(Control, TEXT("percent"), 0.0, 100.0, Number, Message))
+		{
+			Operating->SetDamping(Number / 100.0);
+			bOk = true;
+		}
+	}
+	else if (Action == TEXT("smoothing"))
+	{
+		if (ReadIndex(Control, TEXT("level"), static_cast<int32>(UE_ARRAY_COUNT(Smoothings)), Index, Message))
+		{
+			EditProcessing([Index](FRoscTakeProcessing& Processing) { Processing.Smoothing = Smoothings[Index]; });
+		}
+	}
+	else if (Action == TEXT("stabilise"))
+	{
+		if (ReadNumber(Control, TEXT("percent"), 0.0, 100.0, Number, Message))
+		{
+			EditProcessing([Number](FRoscTakeProcessing& Processing) { Processing.Stabilise = Number / 100.0; });
+		}
+	}
+	else if (Action == TEXT("lock"))
+	{
+		const TMap<FString, bool FRoscTakeProcessing::*> Locks = {
+			{ TEXT("pan"), &FRoscTakeProcessing::bLockPan }, { TEXT("tilt"), &FRoscTakeProcessing::bLockTilt },
+			{ TEXT("roll"), &FRoscTakeProcessing::bLockRoll }, { TEXT("position"), &FRoscTakeProcessing::bLockPosition } };
+		FString Axis;
+		bool bOn = false;
+		if (!Control.TryGetStringField(TEXT("axis"), Axis))
+		{
+			Message = MissingField(TEXT("axis"));
+		}
+		else if (!Control.TryGetBoolField(TEXT("on"), bOn))
+		{
+			Message = MissingField(TEXT("on"));
+		}
+		else if (bool FRoscTakeProcessing::* const* Lock = Locks.Find(Axis))
+		{
+			EditProcessing([Lock, bOn](FRoscTakeProcessing& Processing) { Processing.**Lock = bOn; });
+		}
+		else
+		{
+			Message = LOCTEXT("NoSuchLock", "The take locks the pan, the tilt, the roll or the position, nothing else. Update RoscCam.");
+		}
+	}
+	else if (Action == TEXT("style"))
+	{
+		const TArray<ERoscOperatorStyle> Styles = GetStyles();
+		if (ReadIndex(Control, TEXT("index"), Styles.Num(), Index, Message))
+		{
+			const ERoscOperatorStyle Style = Styles[Index];
+			EditOperator(LOCTEXT("ChangeOperator", "Change Operator"), [Style](FRoscOperator& Operator) { Operator.Style = Style; }, false);
+		}
+	}
+	else if (Action == TEXT("intensity"))
+	{
+		if (ReadNumber(Control, TEXT("percent"), 0.0, 200.0, Number, Message))
+		{
+			EditOperator(LOCTEXT("ChangeIntensity", "Change Operator Intensity"), [Number](FRoscOperator& Operator) { Operator.Intensity = static_cast<float>(Number / 100.0); }, true);
+		}
+	}
+	else if (Action == TEXT("take"))
+	{
+		// The Grip tab's Take goes from 1 to 999.
+		if (ReadNumber(Control, TEXT("number"), 1.0, 999.0, Number, Message))
+		{
+			if (Number != FMath::RoundToDouble(Number))
+			{
+				Message = LOCTEXT("WholeTake", "A take is a whole number.");
+			}
+			else
+			{
+				EditOperator(LOCTEXT("ChangeTake", "Change Take"), [Number](FRoscOperator& Operator) { Operator.Seed = static_cast<int32>(Number); }, true);
 			}
 		}
 	}
@@ -1179,7 +1302,7 @@ FString URoscCamServer::MakeStateJson() const
 	State->SetStringField(TEXT("supportId"), Rig != nullptr ? Rig->GetSpec().PresetId : FString());
 
 	const FRoscTakeProcessing& Processing = Operating->GetProcessing();
-	State->SetNumberField(TEXT("damping"), 0.0);
+	State->SetNumberField(TEXT("damping"), Percent(Operating->GetDamping()));
 	State->SetNumberField(TEXT("smoothing"), static_cast<int32>(Processing.Smoothing));
 	State->SetNumberField(TEXT("stabilise"), Percent(Processing.Stabilise));
 	const TSharedRef<FJsonObject> Locks = MakeShared<FJsonObject>();

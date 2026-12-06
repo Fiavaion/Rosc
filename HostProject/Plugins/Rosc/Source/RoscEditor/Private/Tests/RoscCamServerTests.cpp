@@ -844,6 +844,81 @@ bool FRoscCamCatalogueTest::RunTest(const FString& Parameters)
 }
 
 /**
+ * Protocol 2's motion controls, each doing what the Grip tab's does: the live damping and the
+ * take's processing, which are not undo steps, and the operator's settings, which are one each.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRoscCamMotionTest, "Rosc.Editor.RoscCam.Motion", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FRoscCamMotionTest::RunTest(const FString& Parameters)
+{
+	URoscCamServer* Server = URoscCamServer::Get();
+	URoscOperatingSubsystem* Operating = URoscOperatingSubsystem::Get();
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	ARoscRig* Rig = nullptr;
+	ACineCameraActor* Camera = MakeCameraOnTripod(World, Rig);
+	const FRoscTakeProcessing ProcessingBefore = Operating->GetProcessing();
+	ON_SCOPE_EXIT
+	{
+		Server->Stop();
+		Operating->SetProcessing(ProcessingBefore);
+		Operating->SetDamping(0.0);
+		RemoveCamera(World, Camera);
+		GEditor->ResetTransaction(FText::FromString(TEXT("Rosc RoscCam motion test")));
+	};
+	FTestClient Phone;
+	if (!TestNotNull(TEXT("A camera on a tripod"), Rig) || !TestTrue(TEXT("The device pairs"), StartAndPair(*Server, Camera, Phone)))
+	{
+		return false;
+	}
+
+	for (const TCHAR* Refused : {
+		TEXT("{\"action\":\"damping\"}"), TEXT("{\"action\":\"damping\",\"percent\":120}"), TEXT("{\"action\":\"smoothing\",\"level\":4}"),
+		TEXT("{\"action\":\"stabilise\",\"percent\":-5}"), TEXT("{\"action\":\"lock\",\"axis\":\"pan\"}"), TEXT("{\"action\":\"lock\",\"axis\":\"zoom\",\"on\":true}"),
+		TEXT("{\"action\":\"style\",\"index\":99}"), TEXT("{\"action\":\"intensity\",\"percent\":50}"), TEXT("{\"action\":\"take\",\"number\":3}") })
+	{
+		TestTrue(*FString::Printf(TEXT("%s is refused, with the reason"), Refused), IsRefused(Control(*Server, Phone, Refused)));
+	}
+	const FRoscOperator OperatorBefore = Rig->Operator;
+	TestTrue(TEXT("and nothing changes"), Operating->GetDamping() == 0.0 && Operating->GetProcessing().Smoothing == ProcessingBefore.Smoothing
+		&& Operating->GetProcessing().Stabilise == ProcessingBefore.Stabilise && Operating->GetProcessing().bLockPan == ProcessingBefore.bLockPan
+		&& Rig->Operator.Style == ERoscOperatorStyle::LockedOff);
+
+	// The damping and the take's processing.
+	TestTrue(TEXT("Damping from the device is done"), IsOk(Control(*Server, Phone, TEXT("{\"action\":\"damping\",\"percent\":40}"))));
+	TestEqual(TEXT("and sets the damping"), Operating->GetDamping(), 0.4, 1.e-9);
+	TestTrue(TEXT("Smoothing from the device is done"), IsOk(Control(*Server, Phone, TEXT("{\"action\":\"smoothing\",\"level\":0}"))));
+	TestTrue(TEXT("and turns the smoothing off"), Operating->GetProcessing().Smoothing == ERoscTakeSmoothing::Off);
+	TestTrue(TEXT("Stabilise from the device is done"), IsOk(Control(*Server, Phone, TEXT("{\"action\":\"stabilise\",\"percent\":60}"))));
+	TestEqual(TEXT("and sets the stabilising"), Operating->GetProcessing().Stabilise, 0.6, 1.e-9);
+	TestTrue(TEXT("A lock from the device is done"), IsOk(Control(*Server, Phone, TEXT("{\"action\":\"lock\",\"axis\":\"tilt\",\"on\":true}"))));
+	TestTrue(TEXT("and locks that axis alone"), Operating->GetProcessing().bLockTilt && !Operating->GetProcessing().bLockPan);
+	TSharedPtr<FJsonObject> State = Latest(*Server, Phone, EMessage::State);
+	const TSharedPtr<FJsonObject>* Locks = nullptr;
+	TestTrue(TEXT("The state gives them"), State.IsValid() && State->GetIntegerField(TEXT("damping")) == 40 && State->GetIntegerField(TEXT("smoothing")) == 0
+		&& State->GetIntegerField(TEXT("stabilise")) == 60 && State->TryGetObjectField(TEXT("locks"), Locks) && (*Locks)->GetBoolField(TEXT("tilt")));
+
+	// The operator's settings, each one undo step.
+	const int32 Steadicam = StaticEnum<ERoscOperatorStyle>()->GetIndexByValue(static_cast<int64>(ERoscOperatorStyle::Steadicam));
+	TestTrue(TEXT("A style from the device is done"), IsOk(Control(*Server, Phone, FString::Printf(TEXT("{\"action\":\"style\",\"index\":%d}"), Steadicam))));
+	TestTrue(TEXT("and changes the operator"), Rig->Operator.Style == ERoscOperatorStyle::Steadicam);
+	TestTrue(TEXT("Intensity from the device is done"), IsOk(Control(*Server, Phone, TEXT("{\"action\":\"intensity\",\"percent\":150}"))));
+	TestEqual(TEXT("and sets it"), Rig->Operator.Intensity, 1.5f, 1.e-6f);
+	TestTrue(TEXT("Intensity past 200 % is refused"), IsRefused(Control(*Server, Phone, TEXT("{\"action\":\"intensity\",\"percent\":250}"))));
+	TestTrue(TEXT("A take number from the device is done"), IsOk(Control(*Server, Phone, TEXT("{\"action\":\"take\",\"number\":7}"))));
+	TestEqual(TEXT("and sets it"), Rig->Operator.Seed, 7);
+	TestTrue(TEXT("A take that is not a whole number is refused"), IsRefused(Control(*Server, Phone, TEXT("{\"action\":\"take\",\"number\":2.5}"))));
+	State = Latest(*Server, Phone, EMessage::State);
+	TestTrue(TEXT("The state gives them"), State.IsValid() && State->GetIntegerField(TEXT("style")) == Steadicam
+		&& State->GetIntegerField(TEXT("intensity")) == 150 && State->GetIntegerField(TEXT("take")) == 7);
+	TestTrue(TEXT("The take number is one undo step"), GEditor->UndoTransaction() && Rig->Operator.Seed == OperatorBefore.Seed);
+	TestTrue(TEXT("so is the intensity"), GEditor->UndoTransaction() && FMath::IsNearlyEqual(Rig->Operator.Intensity, OperatorBefore.Intensity));
+	TestTrue(TEXT("and the style"), GEditor->UndoTransaction() && Rig->Operator.Style == ERoscOperatorStyle::LockedOff);
+	TestTrue(TEXT("Discard Take from the device is done"), IsOk(Control(*Server, Phone, TEXT("{\"action\":\"discard\"}"))));
+	TestFalse(TEXT("and leaves no take"), Operating->HasTake());
+	return true;
+}
+
+/**
  * The picture a paired device is sent, over the engine's own frames: the camera's view (as the
  * storyboard frames take it) at 960 x 540 or more, 20 frames a second or more. Needs a renderer.
  */

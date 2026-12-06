@@ -262,6 +262,97 @@ bool FRoscOperateDeviceTest::RunTest(const FString& Parameters)
 }
 
 /**
+ * Damping: with it, the support follows the device a little behind, by the real time between
+ * samples, and comes to rest where the device holds it; Operate and Zero start it afresh, so the
+ * support does not swing in from an older pose. The Grip tab has its row.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRoscOperateDampingTest, "Rosc.Editor.Operate.Damping", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FRoscOperateDampingTest::RunTest(const FString& Parameters)
+{
+	URoscOperatingSubsystem* Operating = URoscOperatingSubsystem::Get();
+	ILiveLinkClient* Client = GetLiveLinkClient();
+	if (!TestNotNull(TEXT("Live Link is on"), Client))
+	{
+		return false;
+	}
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	ACineCameraActor* Camera = nullptr;
+	ARoscRig* Rig = MakeTripod(World, Camera);
+	const TSharedRef<FTestDeviceSource> Source = FTestDeviceSource::Add(*Client);
+	ON_SCOPE_EXIT
+	{
+		Operating->StopOperating();
+		Operating->SetDamping(0.0);
+		Source->Remove();
+		RemoveTripod(World, Camera);
+		GEditor->ResetTransaction(FText::FromString(TEXT("Rosc damping test")));
+	};
+	if (!TestNotNull(TEXT("A camera on a tripod"), Rig))
+	{
+		return false;
+	}
+	TestEqual(TEXT("There is no damping until it is set"), Operating->GetDamping(), 0.0);
+
+	const TSharedRef<FRoscCameraTarget> Target = MakeShared<FRoscCameraTarget>();
+	Target->SetCamera(Camera);
+	const TSharedRef<SRoscGripTab> Tab = SNew(SRoscGripTab, Target);
+	Tab->Tick(FGeometry(), FPlatformTime::Seconds(), 0.0f);
+	Tab->SlatePrepass(1.0f);
+	TestTrue(TEXT("The Grip tab has a Damping row"), ShowsText(Tab, TEXT("Damping")));
+
+	Operating->SetDamping(1.0);
+	const double Pan = Rig->GetPose().Pan;
+	FText Error;
+	Source->Hold(FRotator::ZeroRotator);
+	TestTrue(TEXT("The tripod is operated from the device"), Operating->StartOperating(Rig, TestDevice, Error));
+	Operating->Update();
+	Source->Hold(FRotator(0.0, 30.0, 0.0));
+	// A quarter of a second of samples at whatever rate the editor ticks.
+	const double Start = FPlatformTime::Seconds();
+	while (FPlatformTime::Seconds() - Start < 0.25)
+	{
+		FPlatformProcess::Sleep(0.005f);
+		Operating->Update();
+	}
+	const double Behind = Rig->GetPose().Pan - Pan;
+	AddInfo(FString::Printf(TEXT("A quarter of a second after a 30° turn, the head has panned %.2f°"), Behind));
+	TestTrue(TEXT("The damped head follows the turn"), Behind > 5.0);
+	TestTrue(TEXT("a little behind it"), Behind < 25.0);
+	while (FPlatformTime::Seconds() - Start < 4.0)
+	{
+		FPlatformProcess::Sleep(0.01f);
+		Operating->Update();
+	}
+	TestEqual(TEXT("and comes to rest where the device holds it"), Rig->GetPose().Pan, Pan + 30.0, 0.1);
+
+	// Zero, held elsewhere: nothing moves, however long ago the last sample was.
+	FPlatformProcess::Sleep(0.3f);
+	const double Rested = Rig->GetPose().Pan;
+	Operating->Zero();
+	Source->Hold(FRotator(0.0, 120.0, 0.0));
+	Operating->Update();
+	FPlatformProcess::Sleep(0.05f);
+	Operating->Update();
+	TestEqual(TEXT("After Zero the head stays where it was"), Rig->GetPose().Pan, Rested, 1.e-3);
+
+	// Operate again, from a pose set by hand: the head starts from there, not from where the device last had it.
+	Operating->StopOperating();
+	Rosc::GripEditing::EditRig(Rig, FText::FromString(TEXT("Pan Back")), [Pan](ARoscRig& Edited)
+	{
+		FRoscRigPose Pose = Edited.GetPose();
+		Pose.Pan = Pan;
+		Edited.SetPose(Pose);
+	});
+	TestTrue(TEXT("Operate again"), Operating->StartOperating(Rig, TestDevice, Error));
+	Operating->Update();
+	FPlatformProcess::Sleep(0.05f);
+	Operating->Update();
+	TestEqual(TEXT("Operating again, the head starts where it was put"), Rig->GetPose().Pan, Pan, 1.e-3);
+	return true;
+}
+
+/**
  * Turning the view while looking through a camera on a support turns the support's head; the
  * camera stays on its mount, the head stops at its limits, and the look is one undo step.
  */

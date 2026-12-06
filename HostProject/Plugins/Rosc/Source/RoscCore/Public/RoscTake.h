@@ -85,6 +85,18 @@ namespace Rosc::Take
 	 */
 	ROSCCORE_API FRoscRigPose DrivePose(const FRoscRigSpec& Spec, const FRoscRigPose& PoseAtZero, const FTransform& DeviceAtZero, const FTransform& DeviceNow, const FRoscRigPose& PreviousPose);
 
+	/** How far behind the device a support follows at full damping: the time constant of its follow, in seconds. */
+	inline constexpr double FullDampingSeconds = 0.5;
+
+	/**
+	 * Where a support that follows a device softly is after a sample: it closes on the pose the device
+	 * drives it to exponentially, with a time constant of FullDampingSeconds times the damping. It
+	 * goes by the real time since the sample before, so the same motion is followed the same way
+	 * whatever the time between samples.
+	 * @param Damping 0 to 1; at 0 the support is on the driven pose at once.
+	 */
+	ROSCCORE_API FRoscRigPose DampPose(const FRoscRigPose& PreviousPose, const FRoscRigPose& DrivenPose, double Damping, double SecondsSincePrevious);
+
 	/** The pose whose head turns the camera from where it looks to where the view looks, within the head's pan and tilt limits. */
 	ROSCCORE_API FRoscRigPose TurnHead(const FRoscRigSpec& Spec, const FRoscRigPose& Pose, const FRotator& CameraRotation, const FRotator& ViewRotation);
 }

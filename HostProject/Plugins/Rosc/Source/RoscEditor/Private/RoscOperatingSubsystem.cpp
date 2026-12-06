@@ -437,13 +437,18 @@ void URoscOperatingSubsystem::SampleDevice()
 	{
 		return;
 	}
+	const double NowSeconds = FPlatformTime::Seconds();
 	if (bZeroPending)
 	{
+		// The damping starts afresh from where the support is, so it does not swing in from an older pose.
 		DeviceAtZero = Now;
 		PoseAtZero = Rig->GetPose();
+		LastSampleSeconds = NowSeconds;
 		bZeroPending = false;
 	}
-	ShowPose(*Rig, Rosc::Take::DrivePose(Rig->GetSpec(), PoseAtZero, DeviceAtZero, Now, Rig->GetPose()));
+	const FRoscRigPose Driven = Rosc::Take::DrivePose(Rig->GetSpec(), PoseAtZero, DeviceAtZero, Now, Rig->GetPose());
+	ShowPose(*Rig, Rosc::Take::DampPose(Rig->GetPose(), Driven, Damping, NowSeconds - LastSampleSeconds));
+	LastSampleSeconds = NowSeconds;
 }
 
 void URoscOperatingSubsystem::RecordFrames()

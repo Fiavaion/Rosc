@@ -81,6 +81,7 @@ private:
 	/** Each does a group of the controls, setting whether it was done and what to tell the device; false when the action is not the group's. */
 	bool HandleTakeControl(const FString& Action, const FJsonObject& Control, bool& bOk, FText& Message);
 	bool HandleCameraControl(const FString& Action, const FJsonObject& Control, bool& bOk, FText& Message);
+	bool HandleMotionControl(const FString& Action, const FJsonObject& Control, bool& bOk, FText& Message);
 
 	void SendCatalogue();
 	void SendState();

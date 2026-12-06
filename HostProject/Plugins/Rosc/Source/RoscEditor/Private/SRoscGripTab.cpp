@@ -934,6 +934,23 @@ TSharedRef<SWidget> SRoscGripTab::BuildDeviceRows()
 	Add(FRoscStyle::RowPadding, MakeStatusLine("Icons.InfoWithColor", TAttribute<FText>::CreateSP(this, &SRoscGripTab::GetDeviceStatus)));
 	Add(FRoscStyle::RowPadding, MakeWarning(TAttribute<FText>::CreateSP(this, &SRoscGripTab::GetDeviceWarning)));
 
+	// A setting of the operating, not of the take, so it is not an undo step.
+	FSpinBoxArgs Damping;
+	Damping.Name = LOCTEXT("DampingLabel", "Damping");
+	Damping.ToolTip = LOCTEXT("DampingToolTip", "Makes the support follow the device more softly while you operate, a little behind it: at 100 % it trails by up to half a second, at 0 % it follows at once. Unlike Smoothing and Stabilise, which work on the take afterwards without lag, it acts live and adds lag, and the take records the damped motion.");
+	Damping.TransactionName = LOCTEXT("DampingTransaction", "Damping");
+	Damping.Value = TAttribute<float>::CreateLambda([] { return static_cast<float>(URoscOperatingSubsystem::Get()->GetDamping() * 100.0); });
+	Damping.MinValue = TOptional<float>(0.0f);
+	Damping.MaxValue = TOptional<float>(100.0f);
+	Damping.Delta = 5.0f;
+	Damping.MaxFractionalDigits = 0;
+	Damping.TypeInterface = MakeUnitInterface(EUnit::Percentage);
+	Damping.OnDrag = [](float Percent) { URoscOperatingSubsystem::Get()->SetDamping(Percent / 100.0); };
+	Damping.OnCommit = Damping.OnDrag;
+	const FText DampingName = Damping.Name;
+	const TAttribute<FText> DampingToolTip = Damping.ToolTip;
+	Add(FRoscStyle::RowPadding, MakeRow(DampingName, DampingToolTip, MakeSpinBox(MoveTemp(Damping))));
+
 	Rows->AddSlot()
 	.AutoHeight()
 	[

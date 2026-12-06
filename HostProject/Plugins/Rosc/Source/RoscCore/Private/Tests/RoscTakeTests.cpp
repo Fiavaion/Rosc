@@ -271,6 +271,60 @@ bool FRoscTakeDriveTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRoscTakeDampingTest, "Rosc.Core.Take.Damping", TakeTestFlags)
+bool FRoscTakeDampingTest::RunTest(const FString& Parameters)
+{
+	using Rosc::Take::DampPose;
+	using Rosc::Take::FullDampingSeconds;
+
+	FRoscRigPose Start;
+	Start.Pan = 10.0;
+	Start.Travel = 100.0;
+	FRoscRigPose Driven = Start;
+	Driven.Pan = 40.0;
+	Driven.Travel = 160.0;
+	const FRoscRigPose Undamped = DampPose(Start, Driven, 0.0, 1.0 / 60.0);
+	TestTrue(TEXT("without damping the support is on the driven pose at once"), Undamped.Pan == Driven.Pan && Undamped.Travel == Driven.Travel);
+
+	// The device turned 30° and held still: the support closes on it, the same at any rate of samples.
+	const auto Follow = [&Start, &Driven](double Damping, double Seconds, int32 Samples)
+	{
+		FRoscRigPose Pose = Start;
+		for (int32 Sample = 0; Sample < Samples; ++Sample)
+		{
+			Pose = DampPose(Pose, Driven, Damping, Seconds / Samples);
+		}
+		return Pose;
+	};
+	const FRoscRigPose At30 = Follow(1.0, FullDampingSeconds, 15);
+	const FRoscRigPose At120 = Follow(1.0, FullDampingSeconds, 60);
+	const double Expected = 10.0 + 30.0 * (1.0 - FMath::Exp(-1.0));
+	TestEqual(TEXT("at full damping, after its time constant the support has come 63 % of the way"), At30.Pan, Expected, 1.e-9);
+	TestEqual(TEXT("the same at 120 samples a second as at 30"), At120.Pan, At30.Pan, 1.e-9);
+	TestEqual(TEXT("on every axis"), At120.Travel, 100.0 + 60.0 * (1.0 - FMath::Exp(-1.0)), 1.e-9);
+	TestEqual(TEXT("at half damping it takes half the time"), Follow(0.5, FullDampingSeconds / 2.0, 20).Pan, Expected, 1.e-9);
+	TestEqual(TEXT("and in a few time constants it is there"), Follow(1.0, 6.0 * FullDampingSeconds, 90).Pan, Driven.Pan, 0.1);
+	TestEqual(TEXT("no time, no way covered"), DampPose(Start, Driven, 1.0, 0.0).Pan, Start.Pan, 1.e-12);
+
+	// A steady pan of 20°/s: the support follows it a little behind, by about the speed times the time constant.
+	const auto Pan = [](double Damping, int32 SamplesPerSecond)
+	{
+		FRoscRigPose Pose;
+		FRoscRigPose Device;
+		for (int32 Sample = 1; Sample <= 2 * SamplesPerSecond; ++Sample)
+		{
+			Device.Pan = 20.0 * Sample / SamplesPerSecond;
+			Pose = DampPose(Pose, Device, Damping, 1.0 / SamplesPerSecond);
+		}
+		return Device.Pan - Pose.Pan;
+	};
+	AddInfo(FString::Printf(TEXT("A 20°/s pan lags %.2f° at 30 samples a second, %.2f° at 120"), Pan(1.0, 30), Pan(1.0, 120)));
+	TestEqual(TEXT("a steady pan lags by its speed times the time constant"), Pan(1.0, 120), 20.0 * FullDampingSeconds, 0.5);
+	TestEqual(TEXT("whatever the rate of samples"), Pan(1.0, 30), Pan(1.0, 120), 0.5);
+	TestEqual(TEXT("and does not lag without damping"), Pan(0.0, 30), 0.0, 1.e-9);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRoscTakeTurnHeadTest, "Rosc.Core.Take.TurnHead", TakeTestFlags)
 bool FRoscTakeTurnHeadTest::RunTest(const FString& Parameters)
 {

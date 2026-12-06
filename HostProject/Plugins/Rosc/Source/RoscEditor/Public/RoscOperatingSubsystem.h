@@ -61,6 +61,13 @@ public:
 	bool IsDeviceLive() const { return bDeviceLive; }
 
 	/**
+	 * How softly the support follows the device while it is operated, 0 to 1: at 0 at once, more
+	 * and it follows a little behind (Rosc::Take::DampPose). A take records the damped motion.
+	 */
+	double GetDamping() const { return Damping; }
+	void SetDamping(double NewDamping) { Damping = FMath::Clamp(NewDamping, 0.0, 1.0); }
+
+	/**
 	 * Starts recording a take of the device's drive of the rig, once per frame of the sequence open
 	 * in Sequencer from its playhead, and plays the sequence. With none open, one is made and opened.
 	 * @return false with the reason in OutError.
@@ -140,6 +147,9 @@ private:
 	FTransform DeviceAtZero;
 	bool bZeroPending = false;
 	bool bDeviceLive = false;
+	double Damping = 0.0;
+	/** When the device was last sampled, for the damping. */
+	double LastSampleSeconds = 0.0;
 
 	/** Recording a take. */
 	bool bRecording = false;

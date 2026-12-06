@@ -316,6 +316,25 @@ FRoscRigPose Rosc::Take::DrivePose(const FRoscRigSpec& Spec, const FRoscRigPose&
 	return Pose;
 }
 
+FRoscRigPose Rosc::Take::DampPose(const FRoscRigPose& PreviousPose, const FRoscRigPose& DrivenPose, double Damping, double SecondsSincePrevious)
+{
+	const double TimeConstant = FMath::Clamp(Damping, 0.0, 1.0) * FullDampingSeconds;
+	if (TimeConstant <= 0.0)
+	{
+		return DrivenPose;
+	}
+	// The share of the way to the driven pose covered in the time: over two samples it comes to the
+	// same as over one sample of their time together.
+	const double Share = 1.0 - FMath::Exp(-FMath::Max(SecondsSincePrevious, 0.0) / TimeConstant);
+	FRoscRigPose Pose;
+	for (int32 AxisIndex = 0; AxisIndex < RoscRigAxisCount; ++AxisIndex)
+	{
+		const ERoscRigAxis Axis = static_cast<ERoscRigAxis>(AxisIndex);
+		Pose.Set(Axis, FMath::Lerp(PreviousPose.Get(Axis), DrivenPose.Get(Axis), Share));
+	}
+	return Pose;
+}
+
 FRoscRigPose Rosc::Take::TurnHead(const FRoscRigSpec& Spec, const FRoscRigPose& Pose, const FRotator& CameraRotation, const FRotator& ViewRotation)
 {
 	FRoscRigPose Turned = Pose;
