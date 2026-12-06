@@ -469,6 +469,8 @@ struct URoscCamServer::FConnection
 	bool bPaired = false;
 	double LastHeardSeconds = 0.0;
 	double LastMotionSeconds = -1.0;
+	/** Started afresh with each connection, so with each pairing. */
+	Rosc::Cam::FDeviceTracking Tracking;
 };
 
 URoscCamServer* URoscCamServer::Get()
@@ -744,7 +746,7 @@ void URoscCamServer::Handle(Rosc::Cam::EMessage Type, const TArray<uint8>& Body)
 		Rosc::Cam::FMotion Motion;
 		if (Connection->bPaired && Rosc::Cam::ReadMotion(Body, Motion))
 		{
-			LiveLinkSource->Push(Rosc::Cam::ToCameraTransform(Motion));
+			LiveLinkSource->Push(Connection->Tracking.ToCameraTransform(Motion));
 			Connection->LastMotionSeconds = FPlatformTime::Seconds();
 		}
 		break;

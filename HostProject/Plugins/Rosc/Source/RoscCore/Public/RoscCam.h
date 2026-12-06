@@ -85,6 +85,28 @@ namespace Rosc::Cam
 	 */
 	ROSCCORE_API FTransform ToCameraTransform(const FMotion& Motion);
 
+	/**
+	 * A paired device's readings turned into camera transforms one after another, its location kept
+	 * steady when its AR tracking drops for a moment (a hand over its camera, a blank wall): while the
+	 * position is not tracked, the device stays where it was last tracked, so the support keeps its
+	 * place; when tracking returns, the device carries on from there, the difference between where AR
+	 * now puts it and where it was held taken up as an offset, so there is no jump either way, also
+	 * when AR comes back with its world somewhere else. A device never tracked is at the origin.
+	 * One is started afresh for each pairing.
+	 */
+	class ROSCCORE_API FDeviceTracking
+	{
+	public:
+		FTransform ToCameraTransform(const FMotion& Motion);
+
+	private:
+		/** The location given out last, in centimetres in Unreal's frame. */
+		FVector LastLocation = FVector::ZeroVector;
+		/** Added to the tracked location since tracking last returned. */
+		FVector Offset = FVector::ZeroVector;
+		bool bWasTracked = false;
+	};
+
 	/** A four-digit code for pairing a device, such as "4821". */
 	ROSCCORE_API FString MakePairingCode(FRandomStream& Random);
 

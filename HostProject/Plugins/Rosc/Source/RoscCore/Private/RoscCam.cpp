@@ -143,6 +143,22 @@ FTransform Rosc::Cam::ToCameraTransform(const FMotion& Motion)
 	return FTransform(Rotation, Location);
 }
 
+FTransform Rosc::Cam::FDeviceTracking::ToCameraTransform(const FMotion& Motion)
+{
+	FTransform Transform = Rosc::Cam::ToCameraTransform(Motion);
+	if (Motion.bPositionTracked)
+	{
+		if (!bWasTracked)
+		{
+			Offset = LastLocation - Transform.GetLocation();
+		}
+		LastLocation = Transform.GetLocation() + Offset;
+	}
+	bWasTracked = Motion.bPositionTracked;
+	Transform.SetLocation(LastLocation);
+	return Transform;
+}
+
 FString Rosc::Cam::MakePairingCode(FRandomStream& Random)
 {
 	return FString::Printf(TEXT("%04d"), Random.RandRange(0, 9999));

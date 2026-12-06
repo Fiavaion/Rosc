@@ -87,6 +87,19 @@ namespace
 			SendBytes(Bytes);
 		}
 
+		/** A reading with a position in metres, tracked by AR or not. */
+		void SendMotionAt(const FQuat& Rotation, const FVector& Position, bool bTracked)
+		{
+			Rosc::Cam::FMotion Motion;
+			Motion.Seconds = FPlatformTime::Seconds();
+			Motion.Rotation = Rotation;
+			Motion.Position = Position;
+			Motion.bPositionTracked = bTracked;
+			TArray<uint8> Bytes;
+			Rosc::Cam::AppendMessage(Bytes, EMessage::Motion, Rosc::Cam::WriteMotion(Motion));
+			SendBytes(Bytes);
+		}
+
 		/**
 		 * A hold and a control in one write, so that the editor takes both in the same turn. Sent as two,
 		 * the second can come a turn late (the connection holds a small write back until the one before
@@ -1037,6 +1050,55 @@ bool FRoscCamPositionsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Operating is undone"), GEditor->UndoTransaction() && FMath::IsNearlyEqual(Rig->GetPose().Pan, 20.0, 0.01));
 	TestTrue(TEXT("then going to the mark"), GEditor->UndoTransaction() && FMath::IsNearlyEqual(Rig->GetPose().Pan, 30.0, 0.01));
 	TestTrue(TEXT("then the mark, back to where the support was before operating"), GEditor->UndoTransaction() && Rig->Marks.Num() == 2 && FMath::IsNearlyEqual(Rig->GetPose().Pan, 0.0, 0.01));
+	return true;
+}
+
+/**
+ * The phone's AR tracking drops for a moment and returns, at the same place or with its world
+ * shifted: the location the device's motion gives Live Link does not move across either change,
+ * so a support it drives keeps its place.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRoscCamServerTrackingTest, "Rosc.Editor.RoscCam.Tracking", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FRoscCamServerTrackingTest::RunTest(const FString& Parameters)
+{
+	URoscCamServer* Server = URoscCamServer::Get();
+	ILiveLinkClient* LiveLink = Rosc::DeviceTests::GetLiveLinkClient();
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	ARoscRig* Rig = nullptr;
+	ACineCameraActor* Camera = MakeCameraOnTripod(World, Rig);
+	ON_SCOPE_EXIT
+	{
+		Server->Stop();
+		RemoveCamera(World, Camera);
+		GEditor->ResetTransaction(FText::FromString(TEXT("Rosc RoscCam tracking test")));
+	};
+	FTestClient Phone;
+	if (!TestNotNull(TEXT("Live Link is on"), LiveLink) || !TestTrue(TEXT("The device pairs"), StartAndPair(*Server, Camera, Phone)))
+	{
+		return false;
+	}
+	// Where Live Link has the device after the reading has arrived.
+	const auto LocationAfter = [&](const FVector& Metres, bool bTracked)
+	{
+		Phone.SendMotionAt(Held(0.0), Metres, bTracked);
+		Pump(*Server, Phone);
+		Pump(*Server, Phone);
+		FLiveLinkSubjectFrameData Frame;
+		const FLiveLinkTransformFrameData* Data = LiveLink->EvaluateFrame_AnyThread(Server->GetSubjectName(), ULiveLinkTransformRole::StaticClass(), Frame)
+			? Frame.FrameData.Cast<FLiveLinkTransformFrameData>() : nullptr;
+		return Data != nullptr ? Data->Transform.GetLocation() : FVector(TNumericLimits<double>::Max());
+	};
+	LocationAfter(FVector(0.0, 1.0, 1.5), true);
+	const FVector Walked = LocationAfter(FVector(0.5, 3.0, 1.5), true);
+	AddInfo(FString::Printf(TEXT("Tracked, the device is at %s"), *Walked.ToString()));
+	const FVector Dropped = LocationAfter(FVector::ZeroVector, false);
+	TestTrue(*FString::Printf(TEXT("When tracking drops, the device stays where it was (%s)"), *Dropped.ToString()), Dropped.Equals(Walked, 1.e-3));
+	const FVector Returned = LocationAfter(FVector(0.5, 3.0, 1.5), true);
+	TestTrue(*FString::Printf(TEXT("When it returns at the same place, the device stays (%s)"), *Returned.ToString()), Returned.Equals(Walked, 1.e-3));
+	LocationAfter(FVector::ZeroVector, false);
+	const FVector Shifted = LocationAfter(FVector(-7.0, 12.0, 0.0), true);
+	TestTrue(*FString::Printf(TEXT("When it returns with its world shifted, the device stays (%s)"), *Shifted.ToString()), Shifted.Equals(Walked, 1.e-3));
 	return true;
 }
 

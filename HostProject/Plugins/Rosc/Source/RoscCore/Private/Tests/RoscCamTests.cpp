@@ -151,6 +151,40 @@ bool FRoscCamCameraTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRoscCamTrackingTest, "Rosc.Core.Cam.Tracking", EAutomationTestFlags::EngineFilter | EAutomationTestFlags::EditorContext)
+
+bool FRoscCamTrackingTest::RunTest(const FString& Parameters)
+{
+	using namespace Rosc::Cam;
+
+	const auto At = [](const FVector& Metres, bool bTracked)
+	{
+		FMotion Reading = Motion(FacingNorth());
+		Reading.Position = Metres;
+		Reading.bPositionTracked = bTracked;
+		return Reading;
+	};
+	FDeviceTracking Tracking;
+	TestTrue(TEXT("a device never tracked is at the origin"), Tracking.ToCameraTransform(At(FVector(3.0, 4.0, 1.0), false)).GetLocation().IsZero());
+	const FVector Start = Tracking.ToCameraTransform(At(FVector(0.0, 1.0, 1.5), true)).GetLocation();
+	TestTrue(TEXT("and does not jump when it is first tracked"), Start.IsZero());
+	const FVector Walked = Tracking.ToCameraTransform(At(FVector(0.5, 3.0, 1.5), true)).GetLocation();
+	TestTrue(*FString::Printf(TEXT("walking 2 m north and 0.5 m east while tracked moves it 200 cm along x and 50 cm along y (%s)"), *Walked.ToString()), Walked.Equals(FVector(200.0, 50.0, 0.0), 1.e-6));
+
+	// Tracking drops: AR's word for the position is not used, and the device stays where it was.
+	TestTrue(TEXT("while not tracked the device keeps its place"), Tracking.ToCameraTransform(At(FVector::ZeroVector, false)).GetLocation().Equals(Walked, 1.e-6));
+	TestTrue(TEXT("it returns tracked at the same place, and stays"), Tracking.ToCameraTransform(At(FVector(0.5, 3.0, 1.5), true)).GetLocation().Equals(Walked, 1.e-6));
+	TestTrue(TEXT("and walks on from there"), Tracking.ToCameraTransform(At(FVector(0.5, 4.0, 1.5), true)).GetLocation().Equals(Walked + FVector(100.0, 0.0, 0.0), 1.e-6));
+
+	// AR comes back with its world somewhere else: still no jump, and the walking carries on.
+	const FVector Before = Walked + FVector(100.0, 0.0, 0.0);
+	Tracking.ToCameraTransform(At(FVector(9.0, 9.0, 9.0), false));
+	TestTrue(TEXT("tracking that returns with its world shifted does not move the device"), Tracking.ToCameraTransform(At(FVector(-7.0, 12.0, 0.0), true)).GetLocation().Equals(Before, 1.e-6));
+	TestTrue(TEXT("and it walks on from where it was held"), Tracking.ToCameraTransform(At(FVector(-7.0, 13.0, 0.0), true)).GetLocation().Equals(Before + FVector(100.0, 0.0, 0.0), 1.e-6));
+	TestEqual(TEXT("the turn is the reading's own"), Tracking.ToCameraTransform(At(FVector::ZeroVector, false)).Rotator().Yaw, ToCameraTransform(Motion(FacingNorth())).Rotator().Yaw, 1.e-6);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRoscCamAddressesTest, "Rosc.Core.Cam.Addresses", EAutomationTestFlags::EngineFilter | EAutomationTestFlags::EditorContext)
 
 bool FRoscCamAddressesTest::RunTest(const FString& Parameters)
