@@ -12,11 +12,15 @@ import 'screens.dart';
 enum Department {
   camera('Camera', Icons.videocam_outlined),
   lens('Lens', Icons.camera_outlined),
-  motion('Motion', Icons.tune);
+  motion('Motion', Icons.tune),
+  warnings('Warnings', Icons.warning_amber, onRail: false);
 
-  const Department(this.label, this.icon);
+  const Department(this.label, this.icon, {this.onRail = true});
   final String label;
   final IconData icon;
+
+  /// Whether the control rail has a button for it; the warnings open from the picture.
+  final bool onRail;
 }
 
 /// A department's controls, with a title and the way back to the control rail. It scrolls inside
@@ -48,6 +52,7 @@ class DepartmentPanel extends StatelessWidget {
               Department.camera => _camera(),
               Department.lens => _lens(),
               Department.motion => _motion(context),
+              Department.warnings => _warnings(),
             },
           ),
         ),
@@ -90,6 +95,25 @@ class DepartmentPanel extends StatelessWidget {
           max: zoom.longest,
           format: (mm) => '${mm.round()} mm',
           onEnd: (mm) => link.control('zoom', {'mm': mm.round()}),
+        ),
+    ];
+  }
+
+  List<Widget> _warnings() {
+    final warnings = link.state.warnings;
+    return [
+      if (warnings.isEmpty) const _None('No warnings.'),
+      for (final warning in warnings)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(Icons.warning_amber, color: Colors.amber, size: 20, semanticLabel: 'Warning'),
+              const SizedBox(width: 8),
+              Expanded(child: Text(warning)),
+            ],
+          ),
         ),
     ];
   }

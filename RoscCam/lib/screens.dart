@@ -245,6 +245,11 @@ class CameraScreen extends StatefulWidget {
 }
 
 class _CameraScreenState extends State<CameraScreen> {
+  /// The panel open in the place of the rail's own controls.
+  Department? _open;
+
+  void _openPanel(Department? panel) => setState(() => _open = panel);
+
   @override
   void initState() {
     super.initState();
@@ -290,14 +295,15 @@ class _CameraScreenState extends State<CameraScreen> {
               child: Stack(
                 children: [
                   Positioned.fill(child: PictureView(link: widget.link)),
-                  if (warnings.isNotEmpty) Positioned(left: 12, top: 12, right: 12, child: WarningList(warnings)),
+                  if (warnings.isNotEmpty)
+                    Positioned(left: 12, top: 12, right: 12, child: WarningList(warnings, onOpen: () => _openPanel(Department.warnings))),
                 ],
               ),
             ),
           ),
           SizedBox(
             width: railWidth + MediaQuery.paddingOf(context).right,
-            child: ControlRail(link: widget.link, motion: widget.motion),
+            child: ControlRail(link: widget.link, motion: widget.motion, open: _open, onOpen: _openPanel),
           ),
         ],
       ),
@@ -372,34 +378,52 @@ class FrameLines extends CustomPainter {
   bool shouldRepaint(FrameLines oldDelegate) => oldDelegate.aspect != aspect;
 }
 
-/// What the gear cannot do, over the top of the picture.
+/// What the gear cannot do, over the top of the picture: a strip of the first two, a line each, so
+/// the picture stays clear to frame with. A tap on it opens them all in [onOpen].
 class WarningList extends StatelessWidget {
-  const WarningList(this.warnings, {super.key});
+  const WarningList(this.warnings, {super.key, required this.onOpen});
   final List<String> warnings;
+  final VoidCallback onOpen;
+
+  /// How many warnings the strip shows.
+  static const int shown = 2;
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(color: const Color(0xD9000000), borderRadius: BorderRadius.circular(8)),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final warning in warnings)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 2),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Icon(Icons.warning_amber, color: Colors.amber, size: 20, semanticLabel: 'Warning'),
-                    const SizedBox(width: 8),
-                    Expanded(child: Text(warning, maxLines: 2, overflow: TextOverflow.ellipsis)),
-                  ],
-                ),
+    final count = warnings.length;
+    return Semantics(
+      button: true,
+      label: '${count == 1 ? '1 warning' : '$count warnings'}. Show them all',
+      child: Material(
+        color: const Color(0xD9000000),
+        borderRadius: BorderRadius.circular(8),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: onOpen,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: minTarget),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final warning in warnings.take(shown))
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.warning_amber, color: Colors.amber, size: 20),
+                          const SizedBox(width: 8),
+                          Expanded(child: Text(warning, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                        ],
+                      ),
+                    ),
+                  if (count > shown) Padding(padding: const EdgeInsets.only(left: 28, top: 2), child: Text('${count - shown} more')),
+                ],
               ),
-          ],
+            ),
+          ),
         ),
       ),
     );
@@ -408,20 +432,14 @@ class WarningList extends StatelessWidget {
 
 /// The camera's state and the operator's controls, down the side of the picture, with a button
 /// for each department's panel. It fits a phone held sideways (360 high) without scrolling.
-class ControlRail extends StatefulWidget {
-  const ControlRail({super.key, required this.link, required this.motion});
+class ControlRail extends StatelessWidget {
+  const ControlRail({super.key, required this.link, required this.motion, required this.open, required this.onOpen});
   final EditorLink link;
   final DeviceMotion motion;
 
-  @override
-  State<ControlRail> createState() => _ControlRailState();
-}
-
-class _ControlRailState extends State<ControlRail> {
-  /// The department whose panel is open, in the place of the rail's own controls.
-  Department? _open;
-
-  EditorLink get link => widget.link;
+  /// The panel open in the place of the rail's own controls, if one is.
+  final Department? open;
+  final void Function(Department?) onOpen;
 
   /// Narrower side padding than a button's own, so two-word labels stay on one line.
   static final ButtonStyle _railStyle = _targetStyle.copyWith(padding: WidgetStateProperty.all(const EdgeInsets.symmetric(horizontal: 8)));
@@ -455,7 +473,7 @@ class _ControlRailState extends State<ControlRail> {
   Widget _departmentButton(Department department) {
     return OutlinedButton(
       style: _railStyle.copyWith(padding: WidgetStateProperty.all(const EdgeInsets.symmetric(horizontal: 2))),
-      onPressed: () => setState(() => _open = department),
+      onPressed: () => onOpen(department),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -489,14 +507,13 @@ class _ControlRailState extends State<ControlRail> {
   @override
   Widget build(BuildContext context) {
     final state = link.state;
-    final motion = widget.motion;
     final text = Theme.of(context).textTheme;
     final colors = Theme.of(context).colorScheme;
-    final open = _open;
+    final open = this.open;
     if (open != null) {
       return Material(
         color: colors.surfaceContainer,
-        child: SafeArea(left: false, child: DepartmentPanel(department: open, link: link, onBack: () => setState(() => _open = null))),
+        child: SafeArea(left: false, child: DepartmentPanel(department: open, link: link, onBack: () => onOpen(null))),
       );
     }
     final String status;
@@ -571,7 +588,7 @@ class _ControlRailState extends State<ControlRail> {
             const SizedBox(height: 6),
             Row(
               children: [
-                for (final department in Department.values) ...[
+                for (final department in Department.values.where((department) => department.onRail)) ...[
                   if (department != Department.values.first) const SizedBox(width: 4),
                   Expanded(child: _departmentButton(department)),
                 ],

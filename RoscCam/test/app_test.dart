@@ -67,9 +67,9 @@ Future<void> loadRoboto() async {
 
 /// The camera screen of a small phone held sideways, paired with an editor that has sent the
 /// catalogue and [state].
-Future<(FakeEditor, RoscCamController)> pairedCamera(WidgetTester tester, Map<String, Object?> state) async {
+Future<(FakeEditor, RoscCamController)> pairedCamera(WidgetTester tester, Map<String, Object?> state, {Size size = const Size(640, 360)}) async {
   await tester.runAsync(loadRoboto);
-  await tester.binding.setSurfaceSize(const Size(640, 360));
+  await tester.binding.setSurfaceSize(size);
   tester.binding.defaultBinaryMessenger.setMockStreamHandler(
       const EventChannel('rosccam/rotation'), MockStreamHandler.inline(onListen: (_, sink) => sink.success([0.0, 0.0, 0.0, 1.0])));
   final editor = FakeEditor();
@@ -395,6 +395,36 @@ void main() {
     editor.say(MessageType.state, {...state, 'hasTake': true, 'recording': true});
     await tester.pumpAndSettle();
     expect(tester.widget<ButtonStyleButton>(find.widgetWithText(FilledButton, 'Discard Take')).enabled, isFalse, reason: 'not while recording');
+    await finish(tester, editor, controller);
+  });
+
+  testWidgets('warnings keep to a strip of the picture, and the whole list opens in the place of the rail', (tester) async {
+    final warnings = [
+      for (final axis in ['Pan', 'Tilt', 'Roll', 'Height'])
+        for (final kind in ['peaks at', 'accelerates at', 'jerks at'])
+          '$axis $kind 389.8 a second; this steadicam manages 120 a second, so the take is not one it could make.',
+    ];
+    final (editor, controller) = await pairedCamera(tester, {'warnings': warnings}, size: const Size(800, 360));
+    final strip = tester.getRect(find.byType(WarningList));
+    expect(strip.height, lessThanOrEqualTo(100), reason: 'the operator frames with the picture: $strip');
+    expect(find.text('10 more'), findsOneWidget);
+    expect(strip.height, greaterThanOrEqualTo(minTarget));
+    expect(find.bySemanticsLabel(RegExp('12 warnings')), findsOneWidget);
+
+    await tester.tap(find.byType(WarningList));
+    await tester.pumpAndSettle();
+    expect(find.text('Operate'), findsNothing, reason: 'the list is in the place of the rail');
+    expect(find.byType(WarningList), findsOneWidget, reason: 'and the picture keeps its strip');
+    await scrollTo(tester, find.text(warnings.last));
+    expect(find.text(warnings.last), findsOneWidget);
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    expect(find.text('Operate'), findsOneWidget);
+
+    editor.say(MessageType.state, {'warnings': warnings.sublist(0, 2)});
+    await tester.pumpAndSettle();
+    expect(find.textContaining('more'), findsNothing, reason: 'two warnings show as they are');
+    expect(tester.getRect(find.byType(WarningList)).height, lessThanOrEqualTo(100), reason: 'one line each');
     await finish(tester, editor, controller);
   });
 }
