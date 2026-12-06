@@ -99,8 +99,10 @@ class DepartmentPanel extends StatelessWidget {
           value: zoom.now,
           min: zoom.widest,
           max: zoom.longest,
-          format: (mm) => '${mm.round()} mm',
-          onEnd: (mm) => link.control('zoom', {'mm': mm.round()}),
+          step: 0.5,
+          format: (mm) => '${_tenth(mm)} mm',
+          // Kept inside the lens's range, whose ends need not be round numbers.
+          onEnd: (mm) => link.control('zoom', {'mm': _tenth(mm).clamp(zoom.widest, zoom.longest)}),
         ),
     ];
   }
@@ -199,7 +201,7 @@ class DepartmentPanel extends StatelessWidget {
             icon: const Icon(Icons.remove),
             tooltip: 'Previous take',
           ),
-          IconButton(onPressed: () => link.control('take', {'number': state.take + 1}), icon: const Icon(Icons.add), tooltip: 'Next take'),
+          IconButton(onPressed: state.take < 999 ? () => link.control('take', {'number': state.take + 1}) : null, icon: const Icon(Icons.add), tooltip: 'Next take'),
         ],
       ),
       const SizedBox(height: 6),
@@ -292,6 +294,12 @@ class _PositionControls extends StatelessWidget {
       ],
     );
   }
+}
+
+/// A focal length to a tenth of a millimetre, as a whole number where it is one.
+num _tenth(double mm) {
+  final tenths = (mm * 10).round();
+  return tenths % 10 == 0 ? tenths ~/ 10 : tenths / 10;
 }
 
 /// One of a list chosen from a menu, by its index.

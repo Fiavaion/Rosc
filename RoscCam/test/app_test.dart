@@ -335,8 +335,7 @@ void main() {
     await drag.up();
     await tester.pumpAndSettle();
     final sent = editor.controls.where((c) => c?['action'] == 'zoom').single!;
-    expect(sent['mm'], isA<int>());
-    expect(sent['mm']! as int, greaterThan(35));
+    expect(sent['mm']! as num, allOf(greaterThan(35), lessThanOrEqualTo(70)));
     expect(find.text('${sent['mm']} mm'), findsOneWidget, reason: 'the value dragged to stays until the editor answers');
     await tester.pump(const Duration(seconds: 1));
     expect(find.text('35 mm'), findsOneWidget, reason: 'an editor that did not take it is believed after a second');

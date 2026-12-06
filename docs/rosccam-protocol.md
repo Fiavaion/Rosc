@@ -131,12 +131,12 @@ The camera, the lens and the support:
 
 | `action` | Other fields | Does what the panel's control does |
 |---|---|---|
-| `camera` | `index` into `cameras` | Makes that camera RoscCam's camera, and the panel's. Operate is turned off first |
+| `camera` | `index` into `cameras` | Makes that camera RoscCam's camera, and the panel's. Operate is turned off first, as a step of its own |
 | `body` | `id` | Changes the camera body |
 | `kit` | `id` | Changes the lens kit |
 | `lens` | `step`: 1 or −1, or `index` into `lenses` | The next or previous lens of the kit, or that lens |
-| `zoom` | `mm` | Sets the focal length of a zoom lens |
-| `support` | `id` | Puts the camera on that support; the empty id takes it off. Operate is turned off first |
+| `zoom` | `mm`: from the State's `zoom.widest` to its `zoom.longest` | Sets the focal length of a zoom lens |
+| `support` | `id` | Puts the camera on that support; the empty id takes it off. Operate is turned off first, as a step of its own |
 
 The motion:
 
@@ -149,7 +149,7 @@ The motion:
 | `lock` | `axis`: `pan`, `tilt`, `roll` or `position`; `on` | One of the take's locks |
 | `style` | `index` into `styles` | The operator's Style |
 | `intensity` | `percent`: 0 to 200 | The operator's Intensity |
-| `take` | `number`: 1 or more | The operator's Take |
+| `take` | `number`: 1 to 999, whole | The operator's Take |
 
 Damping acts while the device drives the support, not on the take afterwards: the support follows the device more softly, a little behind it. At 0 it follows at
 once, as in version 1. A take records what the support did, so it records the damped motion.
@@ -167,7 +167,7 @@ The positions (the Grip tab's Marks):
 | `remarkPosition` | `index` | Re-mark: moves that mark to where the support is now |
 | `removePosition` | `index` | Removes that mark |
 | `goToPosition` | `index` | Puts the support on that mark. While operating, the device is zeroed there, so it carries on from the mark |
-| `moveTiming` | `index`, `seconds`, `easeIn` and `easeOut` in percent | How the support arrives at that mark from the one before: Move time, Ease in, Ease out |
+| `moveTiming` | `index`: 1 or more; `seconds`: 0.1 to 600; `easeIn` and `easeOut` in percent, 100 together at most | How the support arrives at that mark from the one before: Move time, Ease in, Ease out |
 | `bakeMove` | | Bake to Sequencer: the move through the marks |
 
 ### State (0x31)
