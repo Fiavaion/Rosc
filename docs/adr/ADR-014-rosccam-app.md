@@ -91,6 +91,27 @@ broadcast) in place of the sensor's, and the sensor itself is a hand check on a 
     out through the camera's axes as Apple documents them. That, and the rotation's sense, are
     checked by sums only: no Simulator has the sensors, so a real device is a hand check.
 
+## Protocol 2: the phone carries the panel's controls (2026-12-06)
+After the first test on a real phone, the owner asked for the app to do what the panel does for a
+take, not only start and stop it. Protocol 2 (`docs/rosccam-protocol.md`) adds, for the camera,
+the lens, the support, the motion and the positions, a control for each of the panel's. What was
+decided with it:
+- **The lists go in a message of their own.** The Catalogue (cameras, bodies, lens kits, lenses,
+  supports) is sent when a device pairs and when it changes. The State is sent at least twice a
+  second, so it carries only what is chosen, as indices and ids into the Catalogue.
+- **A dragged value is one control.** The app sends a slider's value when the drag ends, so a drag
+  is one step in the undo history, as a drag in the panel is.
+- **Damping is the one thing that acts live.** Decision 4's source takes the newest motion at once,
+  because an operator feels any delay. That stays the default. Damping is a setting the operator
+  turns up, knowing the support then follows a little behind; the take records the damped motion,
+  so what is seen is what is recorded. Smoothing and Stabilise still act on the take afterwards,
+  without lag.
+- **A position is marked from where the device holds the support.** Mark Position while operating
+  stores the pose the device has driven the support to. Going to a mark while operating zeroes the
+  device there, so the operator carries on from the mark.
+- **The panels sit over the app's controls, not over the picture.** The picture is what the
+  operator frames with; a panel for a department takes the place of the control rail while it is open.
+
 ## Alternatives considered
 1. **Pixel Streaming for the picture.** Rejected: it comes with the Virtual Camera plugin's
    render problem, and needs a WebRTC stack in the app.
