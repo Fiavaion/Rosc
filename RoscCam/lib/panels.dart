@@ -4,6 +4,7 @@
 /// The departments' panels, each in the place of the control rail while it is open.
 library;
 
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -403,7 +404,28 @@ class ValueSlider extends StatefulWidget {
 }
 
 class _ValueSliderState extends State<ValueSlider> {
+  /// The value under the finger. It is kept after the drag ends until the editor's state has it,
+  /// or for a second when the editor does not take it, so the slider does not jump back between.
   double? _dragging;
+  Timer? _letGo;
+
+  void _release() {
+    _letGo?.cancel();
+    _letGo = null;
+    _dragging = null;
+  }
+
+  @override
+  void didUpdateWidget(ValueSlider old) {
+    super.didUpdateWidget(old);
+    if (_letGo != null && widget.value != old.value) _release();
+  }
+
+  @override
+  void dispose() {
+    _letGo?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -425,9 +447,14 @@ class _ValueSliderState extends State<ValueSlider> {
             max: max,
             divisions: canMove ? ((max - widget.min) / widget.step).round() : null,
             semanticFormatterCallback: widget.format,
-            onChanged: canMove ? (dragged) => setState(() => _dragging = dragged) : null,
+            onChanged: canMove
+                ? (dragged) => setState(() {
+                    _release();
+                    _dragging = dragged;
+                  })
+                : null,
             onChangeEnd: (dragged) {
-              setState(() => _dragging = null);
+              setState(() => _letGo = Timer(const Duration(seconds: 1), () => setState(_release)));
               widget.onEnd(dragged);
             },
           ),

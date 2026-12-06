@@ -337,7 +337,9 @@ void main() {
     final sent = editor.controls.where((c) => c?['action'] == 'zoom').single!;
     expect(sent['mm'], isA<int>());
     expect(sent['mm']! as int, greaterThan(35));
-    expect(find.text('35 mm'), findsOneWidget, reason: 'afterwards, what the editor says');
+    expect(find.text('${sent['mm']} mm'), findsOneWidget, reason: 'the value dragged to stays until the editor answers');
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('35 mm'), findsOneWidget, reason: 'an editor that did not take it is believed after a second');
     editor.say(MessageType.state, {...zoom, 'zoom': {'widest': 24, 'longest': 70, 'now': sent['mm']}});
     await tester.pumpAndSettle();
     expect(find.text('${sent['mm']} mm'), findsOneWidget);
