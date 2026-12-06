@@ -41,12 +41,16 @@
 #include "Sockets.h"
 
 #if PLATFORM_WINDOWS
+// windows.h comes through the engine's wrapper, which takes back the names it defines over the engine's own.
+#include "Windows/WindowsHWrapper.h"
 #include "Windows/AllowWindowsPlatformTypes.h"
 THIRD_PARTY_INCLUDES_START
 #include <winsock2.h>
 #include <iphlpapi.h>
 THIRD_PARTY_INCLUDES_END
 #include "Windows/HideWindowsPlatformTypes.h"
+// One name the wrapper leaves defined, which FImageUtils::LoadImage needs in whatever file a unity build puts after this one.
+#undef LoadImage
 #endif
 
 #define LOCTEXT_NAMESPACE "RoscCamServer"
