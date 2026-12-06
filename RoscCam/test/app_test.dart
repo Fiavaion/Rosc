@@ -416,6 +416,16 @@ void main() {
     await finish(tester, editor, controller);
   });
 
+  testWidgets('a keyboard still closing after pairing does not squeeze the picture', (tester) async {
+    final (editor, controller) = await pairedCamera(tester, {});
+    final picture = tester.getRect(find.byType(PictureView));
+    tester.view.viewInsets = const FakeViewPadding(bottom: 200);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pump();
+    expect(tester.getRect(find.byType(PictureView)), picture);
+    await finish(tester, editor, controller);
+  });
+
   testWidgets('warnings keep to a strip of the picture, and the whole list opens in the place of the rail', (tester) async {
     final warnings = [
       for (final axis in ['Pan', 'Tilt', 'Roll', 'Height'])

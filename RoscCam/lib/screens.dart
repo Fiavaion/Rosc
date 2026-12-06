@@ -284,6 +284,8 @@ class _CameraScreenState extends State<CameraScreen> {
     // and gives the controls their whole width inside them on the right.
     final warnings = widget.link.state.warnings;
     return Scaffold(
+      // Nothing here is typed into: the keyboard of the pairing screen, still closing, does not squeeze the picture.
+      resizeToAvoidBottomInset: false,
       body: Row(
         children: [
           Expanded(
