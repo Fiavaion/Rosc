@@ -10,6 +10,7 @@
 
 class ACineCameraActor;
 class FRoscCamLiveLinkSource;
+class FJsonObject;
 class FRoscCamPicture;
 class FSocket;
 namespace Rosc::Cam { enum class EMessage : uint8; class FMessageReader; }
@@ -76,13 +77,23 @@ private:
 	void HandleHello(const FString& Json);
 	void HandlePair(const FString& Json);
 	void HandleControl(const FString& Json);
+
+	/** Each does a group of the controls, setting whether it was done and what to tell the device; false when the action is not the group's. */
+	bool HandleTakeControl(const FString& Action, const FJsonObject& Control, bool& bOk, FText& Message);
+	bool HandleCameraControl(const FString& Action, const FJsonObject& Control, bool& bOk, FText& Message);
+
+	void SendCatalogue();
 	void SendState();
 	void SendPicture();
 	void Announce();
 	void Send(Rosc::Cam::EMessage Type, const FString& Json);
 	void Flush();
 	void CloseConnection();
+	FString MakeCatalogueJson() const;
 	FString MakeStateJson() const;
+
+	/** True while the paired device operates a support. */
+	bool IsOperatingThis() const;
 
 	FTSTicker::FDelegateHandle TickerHandle;
 	FSocket* ListenSocket = nullptr;
@@ -90,6 +101,7 @@ private:
 	double NextAnnounceSeconds = 0.0;
 	double NextStateSeconds = 0.0;
 	FString LastStateJson;
+	FString LastCatalogueJson;
 
 	TSharedPtr<FConnection> Connection;
 

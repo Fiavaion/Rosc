@@ -9,6 +9,7 @@
 #include "Common/UdpSocketBuilder.h"
 #include "Dom/JsonObject.h"
 #include "Editor.h"
+#include "EngineUtils.h"
 #include "HAL/PlatformTime.h"
 #include "ILiveLinkClient.h"
 #include "ILiveLinkSource.h"
@@ -24,10 +25,12 @@
 #include "RoscCameraDatabase.h"
 #include "RoscCameraEditing.h"
 #include "RoscCameraPackageComponent.h"
+#include "RoscCameraTarget.h"
 #include "RoscEditorSettings.h"
 #include "RoscFocusEditing.h"
 #include "RoscGripEditing.h"
 #include "RoscOperatingSubsystem.h"
+#include "RoscOperator.h"
 #include "RoscRig.h"
 #include "RoscRigTypes.h"
 #include "RoscTake.h"
@@ -185,16 +188,6 @@ namespace
 		return Value;
 	}
 
-	int32 GetInteger(const TSharedPtr<FJsonObject>& Object, const TCHAR* Field)
-	{
-		int32 Value = 0;
-		if (Object.IsValid())
-		{
-			Object->TryGetNumberField(Field, Value);
-		}
-		return Value;
-	}
-
 	FString WriteJson(const TSharedRef<FJsonObject>& Object)
 	{
 		FString Json;
@@ -211,6 +204,130 @@ namespace
 			Values.Add(MakeShared<FJsonValueString>(Line));
 		}
 		return Values;
+	}
+
+	/** An entry of a Catalogue list that the app sends back by its id. */
+	TSharedPtr<FJsonValue> ToJsonChoice(const FString& Id, const FString& Name)
+	{
+		const TSharedRef<FJsonObject> Choice = MakeShared<FJsonObject>();
+		Choice->SetStringField(TEXT("id"), Id);
+		Choice->SetStringField(TEXT("name"), Name);
+		return MakeShared<FJsonValueObject>(Choice);
+	}
+
+	/** The level's cine cameras, in the order the panel's camera picker lists them. */
+	TArray<ACineCameraActor*> GetLevelCameras()
+	{
+		TArray<ACineCameraActor*> Cameras;
+		if (const UWorld* World = GEditor->GetEditorWorldContext().World())
+		{
+			for (TActorIterator<ACineCameraActor> It(World); It; ++It)
+			{
+				Cameras.Add(*It);
+			}
+		}
+		return Cameras;
+	}
+
+	/** The lens kits in the order of the Camera tab's menu: the spherical, then the anamorphic. */
+	TArray<const FRoscLensKit*> GetLensKits()
+	{
+		TArray<const FRoscLensKit*> Kits;
+		for (const bool bAnamorphic : { false, true })
+		{
+			for (const FRoscLensKit& Kit : FRoscCameraDatabase::Get().GetLensKits())
+			{
+				if (Kit.IsAnamorphic() == bAnamorphic)
+				{
+					Kits.Add(&Kit);
+				}
+			}
+		}
+		return Kits;
+	}
+
+	/** The take's smoothing levels in the Grip tab's order. */
+	constexpr ERoscTakeSmoothing Smoothings[] = { ERoscTakeSmoothing::Off, ERoscTakeSmoothing::Light, ERoscTakeSmoothing::Medium, ERoscTakeSmoothing::Heavy };
+
+	/** The operator's styles in the Grip tab's order. */
+	TArray<ERoscOperatorStyle> GetStyles()
+	{
+		const UEnum* Enum = StaticEnum<ERoscOperatorStyle>();
+		TArray<ERoscOperatorStyle> Styles;
+		// The last entry of a reflected enum is its hidden maximum.
+		for (int32 Index = 0; Index < Enum->NumEnums() - 1; ++Index)
+		{
+			Styles.Add(static_cast<ERoscOperatorStyle>(Enum->GetValueByIndex(Index)));
+		}
+		return Styles;
+	}
+
+	FText MissingField(const TCHAR* Field)
+	{
+		return FText::Format(LOCTEXT("MissingField", "The control came without its \"{0}\". Update RoscCam."), FText::FromString(Field));
+	}
+
+	/** A number a control sends, within a range; false with the reason when it is missing or out of the range. */
+	bool ReadNumber(const FJsonObject& Control, const TCHAR* Field, double Min, double Max, double& OutValue, FText& OutError)
+	{
+		if (!Control.TryGetNumberField(Field, OutValue))
+		{
+			OutError = MissingField(Field);
+			return false;
+		}
+		if (OutValue < Min || OutValue > Max)
+		{
+			OutError = FText::Format(LOCTEXT("OutOfRange", "{0} is out of range: it goes from {1} to {2}."),
+				Rosc::Units::FormatNumber(OutValue, 1), Rosc::Units::FormatNumber(Min, 1), Rosc::Units::FormatNumber(Max, 1));
+			return false;
+		}
+		return true;
+	}
+
+	/** An index a control sends into a list of this many; false with the reason when it is missing or not on the list. */
+	bool ReadIndex(const FJsonObject& Control, const TCHAR* Field, int32 Count, int32& OutIndex, FText& OutError)
+	{
+		double Value = 0.0;
+		if (!Control.TryGetNumberField(Field, Value))
+		{
+			OutError = MissingField(Field);
+			return false;
+		}
+		if (Value != FMath::RoundToDouble(Value) || Value < 0.0 || Value >= Count)
+		{
+			OutError = LOCTEXT("NotOnList", "That is not on the list any more. Choose again.");
+			return false;
+		}
+		OutIndex = static_cast<int32>(Value);
+		return true;
+	}
+
+	/** An id a control sends; false with the reason when it is missing. */
+	bool ReadId(const FJsonObject& Control, FString& OutId, FText& OutError)
+	{
+		if (!Control.TryGetStringField(TEXT("id"), OutId))
+		{
+			OutError = MissingField(TEXT("id"));
+			return false;
+		}
+		return true;
+	}
+
+	/** Changes the camera's package as the Camera tab does; the notice it gives, if any, becomes the message. */
+	bool EditPackage(URoscCameraPackageComponent* Component, const FText& Description, TFunctionRef<void(FRoscCameraPackage&)> Edit, FText& OutMessage)
+	{
+		if (Component == nullptr)
+		{
+			OutMessage = LOCTEXT("NoPackage", "The camera has no camera package. Build one in the Camera tab.");
+			return false;
+		}
+		FText Notice;
+		const bool bOk = Rosc::CameraEditing::EditPackage(Component, Description, Edit, OutMessage, &Notice);
+		if (bOk)
+		{
+			OutMessage = Notice;
+		}
+		return bOk;
 	}
 
 	/** What the device calls itself, kept to letters a list and a Live Link subject can show. */
@@ -500,6 +617,8 @@ void URoscCamServer::Update()
 		}
 		Picture->Update(Camera.Get(), Now);
 		SendPicture();
+		// The lists come before the state that points into them.
+		SendCatalogue();
 		SendState();
 	}
 	Flush();
@@ -644,6 +763,7 @@ void URoscCamServer::HandlePair(const FString& Json)
 		Connection->bPaired = true;
 		Connection->PairingCode.Reset();
 		LiveLinkSource->AddSubject(FName(*FString::Printf(TEXT("RoscCam: %s"), *Connection->DeviceName)));
+		LastCatalogueJson.Reset();
 		LastStateJson.Reset();
 		Answer->SetBoolField(TEXT("paired"), true);
 		Send(Rosc::Cam::EMessage::Paired, WriteJson(Answer));
@@ -665,14 +785,32 @@ void URoscCamServer::HandlePair(const FString& Json)
 
 void URoscCamServer::HandleControl(const FString& Json)
 {
-	const TSharedPtr<FJsonObject> Control = ParseJson(Json);
+	const TSharedPtr<FJsonObject> Parsed = ParseJson(Json);
+	const TSharedRef<FJsonObject> Control = Parsed.IsValid() ? Parsed.ToSharedRef() : MakeShared<FJsonObject>();
 	const FString Action = GetString(Control, TEXT("action"));
-	URoscOperatingSubsystem* Operating = URoscOperatingSubsystem::Get();
-	ACineCameraActor* const TheCamera = Camera.Get();
-	const bool bOperatingThis = Operating->IsOperating() && Operating->GetDevice() == GetSubjectName();
 
 	bool bOk = false;
 	FText Message;
+	if (!HandleTakeControl(Action, *Control, bOk, Message) && !HandleCameraControl(Action, *Control, bOk, Message))
+	{
+		Message = FText::Format(LOCTEXT("UnknownControl", "This editor does not know the control \"{0}\". Update Rosc."), FText::FromString(Action));
+	}
+
+	const TSharedRef<FJsonObject> Result = MakeShared<FJsonObject>();
+	Result->SetStringField(TEXT("action"), Action);
+	Result->SetBoolField(TEXT("ok"), bOk);
+	Result->SetStringField(TEXT("message"), Message.ToString());
+	Send(Rosc::Cam::EMessage::Result, WriteJson(Result));
+	// What the control changed reaches the device with its answer.
+	LastStateJson.Reset();
+}
+
+bool URoscCamServer::HandleTakeControl(const FString& Action, const FJsonObject& Control, bool& bOk, FText& Message)
+{
+	URoscOperatingSubsystem* Operating = URoscOperatingSubsystem::Get();
+	ACineCameraActor* const TheCamera = Camera.Get();
+	const bool bOperatingThis = IsOperatingThis();
+
 	if (Action == TEXT("operate"))
 	{
 		ARoscRig* Rig = Rosc::GripEditing::FindRig(TheCamera);
@@ -736,52 +874,232 @@ void URoscCamServer::HandleControl(const FString& Json)
 			Message = FText::Format(LOCTEXT("TakeBaked", "Take baked into {0}."), FText::FromString(Sequence->GetName()));
 		}
 	}
-	else if (Action == TEXT("lens"))
-	{
-		URoscCameraPackageComponent* Component = URoscCameraPackageComponent::Find(TheCamera);
-		const FRoscLensKit* Kit = Component != nullptr ? FRoscCameraDatabase::Get().FindLensKit(Component->Package.LensKitId) : nullptr;
-		const int32 Step = GetInteger(Control, TEXT("step")) < 0 ? -1 : 1;
-		if (Kit == nullptr)
-		{
-			Message = LOCTEXT("NoKit", "The camera has no lens kit. Choose one in the Camera tab.");
-		}
-		else if (!Kit->Lenses.IsValidIndex(Component->Package.LensIndex + Step))
-		{
-			Message = Step < 0 ? LOCTEXT("FirstLens", "This is the first lens of the kit.") : LOCTEXT("LastLens", "This is the last lens of the kit.");
-		}
-		else
-		{
-			const int32 LensIndex = Component->Package.LensIndex + Step;
-			FText Notice;
-			bOk = Rosc::CameraEditing::EditPackage(Component, LOCTEXT("ChangeLens", "Change Lens"),
-				[Kit, LensIndex](FRoscCameraPackage& Package) { Package.SelectLens(*Kit, LensIndex); }, Message, &Notice);
-			if (bOk)
-			{
-				Message = Notice;
-			}
-		}
-	}
 	else if (Action == TEXT("rack"))
 	{
-		const int32 Mark = GetInteger(Control, TEXT("mark"));
-		if (const ULevelSequence* Sequence = Rosc::FocusEditing::RackToFocusMark(TheCamera, Mark, Message))
+		const URoscCameraPackageComponent* Component = URoscCameraPackageComponent::Find(TheCamera);
+		int32 Mark = 0;
+		if (ReadIndex(Control, TEXT("mark"), Component != nullptr ? Component->FocusMarks.Num() : 0, Mark, Message))
 		{
-			bOk = true;
-			Message = FText::Format(LOCTEXT("RackBaked", "Rack to mark {0} baked into {1}."), FText::AsNumber(Mark + 1), FText::FromString(Sequence->GetName()));
+			if (const ULevelSequence* Sequence = Rosc::FocusEditing::RackToFocusMark(TheCamera, Mark, Message))
+			{
+				bOk = true;
+				Message = FText::Format(LOCTEXT("RackBaked", "Rack to mark {0} baked into {1}."), FText::AsNumber(Mark + 1), FText::FromString(Sequence->GetName()));
+			}
 		}
 	}
 	else
 	{
-		Message = FText::Format(LOCTEXT("UnknownControl", "This editor does not know the control \"{0}\". Update Rosc."), FText::FromString(Action));
+		return false;
 	}
+	return true;
+}
 
-	const TSharedRef<FJsonObject> Result = MakeShared<FJsonObject>();
-	Result->SetStringField(TEXT("action"), Action);
-	Result->SetBoolField(TEXT("ok"), bOk);
-	Result->SetStringField(TEXT("message"), Message.ToString());
-	Send(Rosc::Cam::EMessage::Result, WriteJson(Result));
-	// What the control changed reaches the device with its answer.
-	LastStateJson.Reset();
+bool URoscCamServer::HandleCameraControl(const FString& Action, const FJsonObject& Control, bool& bOk, FText& Message)
+{
+	URoscOperatingSubsystem* Operating = URoscOperatingSubsystem::Get();
+	ACineCameraActor* const TheCamera = Camera.Get();
+	URoscCameraPackageComponent* Component = URoscCameraPackageComponent::Find(TheCamera);
+	const FRoscCameraDatabase& Database = FRoscCameraDatabase::Get();
+	const FRoscLensKit* Kit = Component != nullptr ? Database.FindLensKit(Component->Package.LensKitId) : nullptr;
+	FString Id;
+
+	if (Action == TEXT("camera"))
+	{
+		const TArray<ACineCameraActor*> Cameras = GetLevelCameras();
+		int32 Index = 0;
+		if (ReadIndex(Control, TEXT("index"), Cameras.Num(), Index, Message))
+		{
+			if (IsOperatingThis())
+			{
+				Operating->StopOperating();
+			}
+			Camera = Cameras[Index];
+			// As the panel's camera picker does: the camera selected in the level is the panel's.
+			FRoscCameraTarget().SetCamera(Cameras[Index]);
+			bOk = true;
+		}
+	}
+	else if (Action == TEXT("body"))
+	{
+		if (ReadId(Control, Id, Message))
+		{
+			if (const FRoscCameraBody* Body = Database.FindBody(Id))
+			{
+				bOk = EditPackage(Component, LOCTEXT("ChangeBody", "Change Camera Body"), [Body](FRoscCameraPackage& Package) { Package.SelectBody(*Body); }, Message);
+			}
+			else
+			{
+				Message = LOCTEXT("NotOnList", "That is not on the list any more. Choose again.");
+			}
+		}
+	}
+	else if (Action == TEXT("kit"))
+	{
+		if (ReadId(Control, Id, Message))
+		{
+			if (const FRoscLensKit* NewKit = Database.FindLensKit(Id))
+			{
+				bOk = EditPackage(Component, LOCTEXT("ChangeKit", "Change Lens Kit"), [NewKit](FRoscCameraPackage& Package) { Package.SelectLensKit(*NewKit); }, Message);
+			}
+			else
+			{
+				Message = LOCTEXT("NotOnList", "That is not on the list any more. Choose again.");
+			}
+		}
+	}
+	else if (Action == TEXT("lens"))
+	{
+		int32 LensIndex = INDEX_NONE;
+		double Step = 0.0;
+		if (Kit == nullptr)
+		{
+			Message = LOCTEXT("NoKit", "The camera has no lens kit. Choose one in the Camera tab.");
+		}
+		else if (Control.HasField(TEXT("index")))
+		{
+			ReadIndex(Control, TEXT("index"), Kit->Lenses.Num(), LensIndex, Message);
+		}
+		else if (!Control.TryGetNumberField(TEXT("step"), Step))
+		{
+			Message = MissingField(TEXT("step"));
+		}
+		else if (Step != 1.0 && Step != -1.0)
+		{
+			Message = LOCTEXT("LensStep", "A lens step is 1 or -1. Update RoscCam.");
+		}
+		else if (!Kit->Lenses.IsValidIndex(Component->Package.LensIndex + static_cast<int32>(Step)))
+		{
+			Message = Step < 0.0 ? LOCTEXT("FirstLens", "This is the first lens of the kit.") : LOCTEXT("LastLens", "This is the last lens of the kit.");
+		}
+		else
+		{
+			LensIndex = Component->Package.LensIndex + static_cast<int32>(Step);
+		}
+		if (LensIndex != INDEX_NONE)
+		{
+			bOk = EditPackage(Component, LOCTEXT("ChangeLens", "Change Lens"), [Kit, LensIndex](FRoscCameraPackage& Package) { Package.SelectLens(*Kit, LensIndex); }, Message);
+		}
+	}
+	else if (Action == TEXT("zoom"))
+	{
+		const FRoscLens* Lens = Kit != nullptr && Kit->Lenses.IsValidIndex(Component->Package.LensIndex) ? &Kit->Lenses[Component->Package.LensIndex] : nullptr;
+		double Millimetres = 0.0;
+		if (Lens == nullptr || !Lens->IsZoom())
+		{
+			Message = LOCTEXT("NotZoom", "The lens on the camera is a prime: it does not zoom. Choose a zoom lens.");
+		}
+		else if (ReadNumber(Control, TEXT("mm"), Lens->FocalLengthMm, Lens->MaxFocalLengthMm, Millimetres, Message))
+		{
+			bOk = EditPackage(Component, LOCTEXT("ZoomTransaction", "Zoom"), [Millimetres](FRoscCameraPackage& Package) { Package.FocalLengthMm = static_cast<float>(Millimetres); }, Message);
+		}
+	}
+	else if (Action == TEXT("support"))
+	{
+		if (ReadId(Control, Id, Message))
+		{
+			// The empty id is No support.
+			const FRoscRigPreset* Preset = Rosc::Rig::FindPreset(Id);
+			if (!Id.IsEmpty() && Preset == nullptr)
+			{
+				Message = LOCTEXT("NotOnList", "That is not on the list any more. Choose again.");
+			}
+			else
+			{
+				if (IsOperatingThis())
+				{
+					Operating->StopOperating();
+				}
+				if (Preset != nullptr)
+				{
+					bOk = Rosc::GripEditing::PutCameraOnRig(TheCamera, *Preset) != nullptr;
+				}
+				else
+				{
+					Rosc::GripEditing::TakeCameraOffRig(TheCamera);
+					bOk = true;
+				}
+			}
+		}
+	}
+	else
+	{
+		return false;
+	}
+	return true;
+}
+
+bool URoscCamServer::IsOperatingThis() const
+{
+	const URoscOperatingSubsystem* Operating = URoscOperatingSubsystem::Get();
+	return Operating->IsOperating() && Operating->GetDevice() == GetSubjectName();
+}
+
+void URoscCamServer::SendCatalogue()
+{
+	const FString Json = MakeCatalogueJson();
+	if (Json != LastCatalogueJson)
+	{
+		Send(Rosc::Cam::EMessage::Catalogue, Json);
+		LastCatalogueJson = Json;
+	}
+}
+
+FString URoscCamServer::MakeCatalogueJson() const
+{
+	const TSharedRef<FJsonObject> Catalogue = MakeShared<FJsonObject>();
+	TArray<FString> Cameras;
+	for (const ACineCameraActor* LevelCamera : GetLevelCameras())
+	{
+		Cameras.Add(LevelCamera->GetActorLabel());
+	}
+	Catalogue->SetArrayField(TEXT("cameras"), ToJsonStrings(Cameras));
+
+	const FRoscCameraDatabase& Database = FRoscCameraDatabase::Get();
+	TArray<TSharedPtr<FJsonValue>> Bodies;
+	for (const FRoscCameraBody& Body : Database.GetBodies())
+	{
+		Bodies.Add(ToJsonChoice(Body.Id, Body.GetDisplayName()));
+	}
+	Catalogue->SetArrayField(TEXT("bodies"), Bodies);
+	TArray<TSharedPtr<FJsonValue>> Kits;
+	for (const FRoscLensKit* Kit : GetLensKits())
+	{
+		Kits.Add(ToJsonChoice(Kit->Id, Kit->GetDisplayName()));
+	}
+	Catalogue->SetArrayField(TEXT("kits"), Kits);
+
+	TArray<FString> Lenses;
+	const URoscCameraPackageComponent* Component = URoscCameraPackageComponent::Find(Camera.Get());
+	if (const FRoscLensKit* Kit = Component != nullptr ? Database.FindLensKit(Component->Package.LensKitId) : nullptr)
+	{
+		for (const FRoscLens& Lens : Kit->Lenses)
+		{
+			Lenses.Add(Lens.GetDisplayName());
+		}
+	}
+	Catalogue->SetArrayField(TEXT("lenses"), ToJsonStrings(Lenses));
+
+	TArray<TSharedPtr<FJsonValue>> Supports;
+	Supports.Add(ToJsonChoice(FString(), LOCTEXT("NoSupport", "No support").ToString()));
+	for (const FRoscRigPreset& Preset : Rosc::Rig::GetPresets())
+	{
+		Supports.Add(ToJsonChoice(Preset.Id, Preset.Name.ToString()));
+	}
+	Catalogue->SetArrayField(TEXT("supports"), Supports);
+
+	TArray<FString> SmoothingNames;
+	for (const ERoscTakeSmoothing Smoothing : Smoothings)
+	{
+		SmoothingNames.Add(Rosc::Take::GetSmoothingName(Smoothing).ToString());
+	}
+	Catalogue->SetArrayField(TEXT("smoothings"), ToJsonStrings(SmoothingNames));
+	TArray<FString> StyleNames;
+	for (const ERoscOperatorStyle Style : GetStyles())
+	{
+		StyleNames.Add(Rosc::Operator::GetStyleName(Style).ToString());
+	}
+	Catalogue->SetArrayField(TEXT("styles"), ToJsonStrings(StyleNames));
+	return WriteJson(Catalogue);
 }
 
 FString URoscCamServer::MakeStateJson() const
@@ -791,7 +1109,7 @@ FString URoscCamServer::MakeStateJson() const
 	const URoscOperatingSubsystem* Operating = URoscOperatingSubsystem::Get();
 	const ERoscDistanceUnits Units = URoscEditorSettings::GetDistanceUnits();
 	const ARoscRig* Rig = Rosc::GripEditing::FindRig(TheCamera);
-	const bool bOperatingThis = Operating->IsOperating() && Operating->GetDevice() == GetSubjectName();
+	const bool bOperatingThis = IsOperatingThis();
 
 	const TSharedRef<FJsonObject> State = MakeShared<FJsonObject>();
 	State->SetStringField(TEXT("camera"), TheCamera->GetActorLabel());
@@ -841,6 +1159,51 @@ FString URoscCamServer::MakeStateJson() const
 		}
 	}
 	State->SetArrayField(TEXT("warnings"), ToJsonStrings(Warnings));
+
+	// What is chosen, as indices and ids into the Catalogue.
+	const auto Percent = [](double Fraction) { return FMath::RoundToDouble(Fraction * 100.0); };
+	State->SetNumberField(TEXT("cameraIndex"), GetLevelCameras().IndexOfByKey(TheCamera));
+	State->SetStringField(TEXT("bodyId"), Component != nullptr ? Component->Package.BodyId : FString());
+	State->SetStringField(TEXT("kitId"), Component != nullptr ? Component->Package.LensKitId : FString());
+	const bool bHasLens = Kit != nullptr && Kit->Lenses.IsValidIndex(Component->Package.LensIndex);
+	State->SetNumberField(TEXT("lensIndex"), bHasLens ? Component->Package.LensIndex : INDEX_NONE);
+	if (bHasLens && Kit->Lenses[Component->Package.LensIndex].IsZoom())
+	{
+		const FRoscLens& Zoom = Kit->Lenses[Component->Package.LensIndex];
+		const TSharedRef<FJsonObject> Range = MakeShared<FJsonObject>();
+		Range->SetNumberField(TEXT("widest"), Zoom.FocalLengthMm);
+		Range->SetNumberField(TEXT("longest"), Zoom.MaxFocalLengthMm);
+		Range->SetNumberField(TEXT("now"), Component->Package.FocalLengthMm);
+		State->SetObjectField(TEXT("zoom"), Range);
+	}
+	State->SetStringField(TEXT("supportId"), Rig != nullptr ? Rig->GetSpec().PresetId : FString());
+
+	const FRoscTakeProcessing& Processing = Operating->GetProcessing();
+	State->SetNumberField(TEXT("damping"), 0.0);
+	State->SetNumberField(TEXT("smoothing"), static_cast<int32>(Processing.Smoothing));
+	State->SetNumberField(TEXT("stabilise"), Percent(Processing.Stabilise));
+	const TSharedRef<FJsonObject> Locks = MakeShared<FJsonObject>();
+	Locks->SetBoolField(TEXT("pan"), Processing.bLockPan);
+	Locks->SetBoolField(TEXT("tilt"), Processing.bLockTilt);
+	Locks->SetBoolField(TEXT("roll"), Processing.bLockRoll);
+	Locks->SetBoolField(TEXT("position"), Processing.bLockPosition);
+	State->SetObjectField(TEXT("locks"), Locks);
+	State->SetNumberField(TEXT("style"), Rig != nullptr ? GetStyles().Find(Rig->Operator.Style) : INDEX_NONE);
+	State->SetNumberField(TEXT("intensity"), Rig != nullptr ? Percent(Rig->Operator.Intensity) : 0.0);
+	State->SetNumberField(TEXT("take"), Rig != nullptr ? Rig->Operator.Seed : 0);
+
+	TArray<TSharedPtr<FJsonValue>> Positions;
+	for (int32 Index = 0; Rig != nullptr && Index < Rig->Marks.Num(); ++Index)
+	{
+		const FRoscMoveTiming& Arrival = Rig->Marks[Index].Arrival;
+		const TSharedRef<FJsonObject> Position = MakeShared<FJsonObject>();
+		Position->SetStringField(TEXT("label"), FText::Format(LOCTEXT("Position", "Mark {0}"), FText::AsNumber(Index + 1)).ToString());
+		Position->SetNumberField(TEXT("seconds"), FMath::RoundToDouble(Arrival.DurationSeconds * 100.0) / 100.0);
+		Position->SetNumberField(TEXT("easeIn"), Percent(Arrival.EaseInFraction));
+		Position->SetNumberField(TEXT("easeOut"), Percent(Arrival.EaseOutFraction));
+		Positions.Add(MakeShared<FJsonValueObject>(Position));
+	}
+	State->SetArrayField(TEXT("positions"), Positions);
 	return WriteJson(State);
 }
 
@@ -930,6 +1293,7 @@ void URoscCamServer::CloseConnection()
 	DestroySocket(Connection->Socket);
 	Connection.Reset();
 	Picture.Reset();
+	LastCatalogueJson.Reset();
 	LastStateJson.Reset();
 }
 

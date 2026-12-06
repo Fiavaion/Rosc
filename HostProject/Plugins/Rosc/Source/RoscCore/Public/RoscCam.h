@@ -12,7 +12,7 @@
  */
 namespace Rosc::Cam
 {
-	inline constexpr int32 ProtocolVersion = 1;
+	inline constexpr int32 ProtocolVersion = 2;
 	inline constexpr int32 DiscoveryPort = 47820;
 	inline constexpr int32 ServerPort = 47821;
 	/** A message longer than this closes the connection. */
@@ -31,6 +31,7 @@ namespace Rosc::Cam
 		Control = 0x30,
 		State = 0x31,
 		Result = 0x32,
+		Catalogue = 0x33,
 	};
 
 	/** Adds one message to a buffer to send: its length, its type and its body. */

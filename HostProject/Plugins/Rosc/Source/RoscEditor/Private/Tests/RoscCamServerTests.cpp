@@ -158,6 +158,12 @@ namespace
 			return Algo::CountIf(Received, [Type](const TPair<EMessage, TArray<uint8>>& Message) { return Message.Key == Type; });
 		}
 
+		/** Where the first message of a type is among those not yet taken, in the order they came; INDEX_NONE when none has. */
+		int32 IndexOf(EMessage Type) const
+		{
+			return Received.IndexOfByPredicate([Type](const TPair<EMessage, TArray<uint8>>& Message) { return Message.Key == Type; });
+		}
+
 		bool IsClosed() const { return bClosed; }
 
 	private:
@@ -227,6 +233,64 @@ namespace
 	bool IsOk(const TSharedPtr<FJsonObject>& Result)
 	{
 		return Result.IsValid() && Result->GetBoolField(TEXT("ok"));
+	}
+
+	/** Refused, with a reason for the user. */
+	bool IsRefused(const TSharedPtr<FJsonObject>& Result)
+	{
+		FString Message;
+		return Result.IsValid() && !Result->GetBoolField(TEXT("ok")) && Result->TryGetStringField(TEXT("message"), Message) && !Message.IsEmpty();
+	}
+
+	/** The newest message of a type the editor has sent by the end of another turn. */
+	TSharedPtr<FJsonObject> Latest(URoscCamServer& Server, FTestClient& Client, EMessage Type)
+	{
+		Pump(Server, Client);
+		TArray<uint8> Body;
+		return Client.TakeLatest(Type, Body) ? ToJson(Body) : nullptr;
+	}
+
+	/** Starts the server for the camera and pairs the client with it, as the app does. */
+	bool StartAndPair(URoscCamServer& Server, ACineCameraActor* Camera, FTestClient& Client)
+	{
+		FText Error;
+		TArray<uint8> Body;
+		if (!Server.Start(Camera, Error) || !Client.Connect())
+		{
+			return false;
+		}
+		Client.Send(EMessage::Hello, FString::Printf(TEXT("{\"protocol\":%d,\"device\":\"Test phone\"}"), Rosc::Cam::ProtocolVersion));
+		if (!WaitFor(Server, Client, EMessage::Welcome, Body))
+		{
+			return false;
+		}
+		Client.Send(EMessage::Pair, FString::Printf(TEXT("{\"code\":\"%s\"}"), *Server.GetPairingCode()));
+		return WaitFor(Server, Client, EMessage::Paired, Body) && Server.IsPaired();
+	}
+
+	/** The names a Catalogue list holds: its entries, or the name of each. */
+	TArray<FString> NamesIn(const TSharedPtr<FJsonObject>& Catalogue, const TCHAR* List)
+	{
+		TArray<FString> Names;
+		const TArray<TSharedPtr<FJsonValue>>* Values = nullptr;
+		if (Catalogue.IsValid() && Catalogue->TryGetArrayField(List, Values))
+		{
+			for (const TSharedPtr<FJsonValue>& Value : *Values)
+			{
+				const TSharedPtr<FJsonObject>* Choice = nullptr;
+				Names.Add(Value->TryGetObject(Choice) ? (*Choice)->GetStringField(TEXT("name")) : Value->AsString());
+			}
+		}
+		return Names;
+	}
+
+	/** The id of a Catalogue list's entry. */
+	FString IdIn(const TSharedPtr<FJsonObject>& Catalogue, const TCHAR* List, int32 Index)
+	{
+		const TArray<TSharedPtr<FJsonValue>>* Values = nullptr;
+		return Catalogue.IsValid() && Catalogue->TryGetArrayField(List, Values) && Values->IsValidIndex(Index)
+			? (*Values)[Index]->AsObject()->GetStringField(TEXT("id"))
+			: FString();
 	}
 
 	FString MessageOf(const TSharedPtr<FJsonObject>& Result)
@@ -427,7 +491,7 @@ bool FRoscCamServerTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("and is not answered"), Phone.Count(EMessage::Result), 0);
 	TestTrue(TEXT("No Live Link subject is made for a device not paired"), Server->GetSubjectName().IsNone());
 
-	Phone.Send(EMessage::Hello, TEXT("{\"protocol\":1,\"device\":\"Test phone\",\"app\":\"0.1.0\"}"));
+	Phone.Send(EMessage::Hello, FString::Printf(TEXT("{\"protocol\":%d,\"device\":\"Test phone\",\"app\":\"0.1.0\"}"), Rosc::Cam::ProtocolVersion));
 	TArray<uint8> Body;
 	if (!TestTrue(TEXT("The editor welcomes the device"), WaitFor(*Server, Phone, EMessage::Welcome, Body)))
 	{
@@ -614,6 +678,172 @@ bool FRoscCamServerTest::RunTest(const FString& Parameters)
 }
 
 /**
+ * Protocol 2's lists and its camera, lens and support controls: the Catalogue comes when the device
+ * pairs, before the first State, and again when it changes; the State points into it; each control
+ * does what the panel's does, as one undo step; and a control with a field missing or out of range
+ * is refused and changes nothing.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRoscCamCatalogueTest, "Rosc.Editor.RoscCam.Catalogue", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FRoscCamCatalogueTest::RunTest(const FString& Parameters)
+{
+	URoscCamServer* Server = URoscCamServer::Get();
+	URoscOperatingSubsystem* Operating = URoscOperatingSubsystem::Get();
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	ARoscRig* Rig = nullptr;
+	ACineCameraActor* Camera = MakeCameraOnTripod(World, Rig);
+	ACineCameraActor* Other = Rosc::CameraEditing::SpawnCamera(World, FTransform(FVector(300.0, 0.0, 150.0)));
+	ON_SCOPE_EXIT
+	{
+		Server->Stop();
+		Operating->StopOperating();
+		RemoveCamera(World, Camera);
+		RemoveCamera(World, Other);
+		GEditor->ResetTransaction(FText::FromString(TEXT("Rosc RoscCam catalogue test")));
+	};
+	URoscCameraPackageComponent* Package = URoscCameraPackageComponent::Find(Camera);
+	FTestClient Phone;
+	if (!TestNotNull(TEXT("A camera on a tripod, with a camera package"), Package) || !TestNotNull(TEXT("and another camera"), Other)
+		|| !TestTrue(TEXT("The device pairs"), StartAndPair(*Server, Camera, Phone)))
+	{
+		return false;
+	}
+	const double Until = FPlatformTime::Seconds() + 1.0;
+	while (Phone.Count(EMessage::State) == 0 && FPlatformTime::Seconds() < Until)
+	{
+		Pump(*Server, Phone);
+	}
+	TestTrue(TEXT("The Catalogue comes when the device pairs, before the first State"),
+		Phone.IndexOf(EMessage::Catalogue) != INDEX_NONE && Phone.IndexOf(EMessage::Catalogue) < Phone.IndexOf(EMessage::State));
+
+	// The lists.
+	const FRoscCameraDatabase& Database = FRoscCameraDatabase::Get();
+	TSharedPtr<FJsonObject> Catalogue = Latest(*Server, Phone, EMessage::Catalogue);
+	const TArray<FString> Cameras = NamesIn(Catalogue, TEXT("cameras"));
+	const int32 CameraIndex = Cameras.Find(Camera->GetActorLabel());
+	const int32 OtherIndex = Cameras.Find(Other->GetActorLabel());
+	TestTrue(TEXT("It lists the level's cameras"), CameraIndex != INDEX_NONE && OtherIndex != INDEX_NONE);
+	TestEqual(TEXT("the database's camera bodies"), NamesIn(Catalogue, TEXT("bodies")).Num(), Database.GetBodies().Num());
+	TestEqual(TEXT("and lens kits"), NamesIn(Catalogue, TEXT("kits")).Num(), Database.GetLensKits().Num());
+	const FRoscLensKit* Kit = Database.FindLensKit(Package->Package.LensKitId);
+	TestTrue(TEXT("the lenses of the camera's kit"), Kit != nullptr && NamesIn(Catalogue, TEXT("lenses")).Num() == Kit->Lenses.Num());
+	TestEqual(TEXT("the supports, No support first"), NamesIn(Catalogue, TEXT("supports")).Num(), Rosc::Rig::GetPresets().Num() + 1);
+	TestTrue(TEXT("whose id is empty"), IdIn(Catalogue, TEXT("supports"), 0).IsEmpty() && !IdIn(Catalogue, TEXT("supports"), 1).IsEmpty());
+	TestEqual(TEXT("the take's smoothings"), NamesIn(Catalogue, TEXT("smoothings")).Num(), 4);
+	TestEqual(TEXT("and the operator's styles"), NamesIn(Catalogue, TEXT("styles")).Num(), StaticEnum<ERoscOperatorStyle>()->NumEnums() - 1);
+
+	// The State points into them.
+	TSharedPtr<FJsonObject> State = Latest(*Server, Phone, EMessage::State);
+	if (!TestTrue(TEXT("The device is sent the state"), State.IsValid()))
+	{
+		return false;
+	}
+	TestEqual(TEXT("The state gives the camera's index"), State->GetIntegerField(TEXT("cameraIndex")), CameraIndex);
+	TestEqual(TEXT("its body's id"), State->GetStringField(TEXT("bodyId")), Package->Package.BodyId);
+	TestEqual(TEXT("its kit's id"), State->GetStringField(TEXT("kitId")), Package->Package.LensKitId);
+	TestEqual(TEXT("its lens's index"), State->GetIntegerField(TEXT("lensIndex")), Package->Package.LensIndex);
+	TestEqual(TEXT("its support's id"), State->GetStringField(TEXT("supportId")), Rig->GetSpec().PresetId);
+	TestEqual(TEXT("the operator's style"), State->GetIntegerField(TEXT("style")), 0);
+	TestTrue(TEXT("the take's locks"), State->HasTypedField<EJson::Object>(TEXT("locks")));
+	TestTrue(TEXT("and no positions yet"), State->GetArrayField(TEXT("positions")).IsEmpty());
+
+	// A field missing or out of range: refused, and nothing changes.
+	const FRoscCameraPackage Before = Package->Package;
+	for (const TCHAR* Refused : {
+		TEXT("{\"action\":\"camera\"}"), TEXT("{\"action\":\"camera\",\"index\":99}"), TEXT("{\"action\":\"camera\",\"index\":0.5}"),
+		TEXT("{\"action\":\"body\"}"), TEXT("{\"action\":\"body\",\"id\":\"no-such-body\"}"), TEXT("{\"action\":\"kit\",\"id\":\"no-such-kit\"}"),
+		TEXT("{\"action\":\"lens\"}"), TEXT("{\"action\":\"lens\",\"step\":2}"), TEXT("{\"action\":\"lens\",\"index\":99}"),
+		TEXT("{\"action\":\"support\"}"), TEXT("{\"action\":\"support\",\"id\":\"no-such-support\"}") })
+	{
+		TestTrue(*FString::Printf(TEXT("%s is refused, with the reason"), Refused), IsRefused(Control(*Server, Phone, Refused)));
+	}
+	TestTrue(TEXT("and the camera, its package and its support are as they were"), Server->GetCamera() == Camera && Rosc::GripEditing::FindRig(Camera) == Rig
+		&& Package->Package.BodyId == Before.BodyId && Package->Package.LensKitId == Before.LensKitId && Package->Package.LensIndex == Before.LensIndex);
+
+	// The lens and the body, each one undo step.
+	if (TestTrue(TEXT("The kit has more than one lens"), Kit != nullptr && Kit->Lenses.Num() > 1))
+	{
+		const int32 LensIndex = Before.LensIndex == 1 ? 0 : 1;
+		TestTrue(TEXT("A lens of the kit from the device is done"), IsOk(Control(*Server, Phone, FString::Printf(TEXT("{\"action\":\"lens\",\"index\":%d}"), LensIndex))));
+		TestEqual(TEXT("and puts that lens on"), Package->Package.LensIndex, LensIndex);
+		TestTrue(TEXT("in one undo step"), GEditor->UndoTransaction() && Package->Package.LensIndex == Before.LensIndex);
+	}
+	const FRoscCameraBody* OtherBody = Database.GetBodies().FindByPredicate([&Before](const FRoscCameraBody& Body) { return Body.Id != Before.BodyId; });
+	if (TestNotNull(TEXT("The database has another body"), OtherBody))
+	{
+		TestTrue(TEXT("A body from the device is done"), IsOk(Control(*Server, Phone, FString::Printf(TEXT("{\"action\":\"body\",\"id\":\"%s\"}"), *OtherBody->Id))));
+		TestEqual(TEXT("and changes the body"), Package->Package.BodyId, OtherBody->Id);
+		TestTrue(TEXT("in one undo step"), GEditor->UndoTransaction() && Package->Package.BodyId == Before.BodyId);
+	}
+
+	// A kit with a zoom, and the zoom.
+	const FRoscLensKit* ZoomKit = Database.GetLensKits().FindByPredicate([&Before](const FRoscLensKit& Candidate)
+	{
+		return Candidate.Id != Before.LensKitId && !Candidate.IsAnamorphic() && Candidate.Lenses.ContainsByPredicate([](const FRoscLens& Lens) { return Lens.IsZoom(); });
+	});
+	if (TestNotNull(TEXT("The database has a kit with a zoom"), ZoomKit))
+	{
+		TestTrue(TEXT("A kit from the device is done"), IsOk(Control(*Server, Phone, FString::Printf(TEXT("{\"action\":\"kit\",\"id\":\"%s\"}"), *ZoomKit->Id))));
+		TestEqual(TEXT("and changes the kit"), Package->Package.LensKitId, ZoomKit->Id);
+		Catalogue = Latest(*Server, Phone, EMessage::Catalogue);
+		TestEqual(TEXT("The Catalogue comes again, with the new kit's lenses"), NamesIn(Catalogue, TEXT("lenses")).Num(), ZoomKit->Lenses.Num());
+		const int32 ZoomIndex = ZoomKit->Lenses.IndexOfByPredicate([](const FRoscLens& Lens) { return Lens.IsZoom(); });
+		const FRoscLens& Zoom = ZoomKit->Lenses[ZoomIndex];
+		// The kit may have put the zoom on already; a change that changes nothing leaves no undo step.
+		const bool bLensChanges = Package->Package.LensIndex != ZoomIndex;
+		TestTrue(TEXT("The zoom lens from the device is done"), IsOk(Control(*Server, Phone, FString::Printf(TEXT("{\"action\":\"lens\",\"index\":%d}"), ZoomIndex))));
+		State = Latest(*Server, Phone, EMessage::State);
+		const TSharedPtr<FJsonObject>* Range = nullptr;
+		TestTrue(TEXT("The state gives the zoom's range"), State.IsValid() && State->TryGetObjectField(TEXT("zoom"), Range)
+			&& FMath::IsNearlyEqual((*Range)->GetNumberField(TEXT("widest")), Zoom.FocalLengthMm) && FMath::IsNearlyEqual((*Range)->GetNumberField(TEXT("longest")), Zoom.MaxFocalLengthMm));
+		const double Middle = FMath::RoundToDouble((Zoom.FocalLengthMm + Zoom.MaxFocalLengthMm) / 2.0);
+		const float FocalLengthBefore = Package->Package.FocalLengthMm;
+		TestTrue(TEXT("A zoom from the device is done"), IsOk(Control(*Server, Phone, FString::Printf(TEXT("{\"action\":\"zoom\",\"mm\":%.0f}"), Middle))));
+		TestEqual(TEXT("and sets the focal length"), Package->Package.FocalLengthMm, static_cast<float>(Middle), 0.01f);
+		TestTrue(TEXT("A zoom past the lens's longest is refused"), IsRefused(Control(*Server, Phone, FString::Printf(TEXT("{\"action\":\"zoom\",\"mm\":%.0f}"), Zoom.MaxFocalLengthMm + 10.0))));
+		TestTrue(TEXT("The zoom is one undo step"), GEditor->UndoTransaction() && FMath::IsNearlyEqual(Package->Package.FocalLengthMm, FocalLengthBefore, 0.01f));
+		if (bLensChanges)
+		{
+			GEditor->UndoTransaction();
+		}
+		GEditor->UndoTransaction();
+		TestEqual(TEXT("and so are the lens and the kit"), Package->Package.LensKitId, Before.LensKitId);
+		TestTrue(TEXT("A zoom on a prime is refused"), IsRefused(Control(*Server, Phone, TEXT("{\"action\":\"zoom\",\"mm\":35}"))));
+	}
+
+	// Another camera, while the device operates: Operate is turned off, and the camera becomes the panel's.
+	const TSharedRef<FRoscCameraTarget> Panel = MakeShared<FRoscCameraTarget>();
+	Panel->SetCamera(Camera);
+	Phone.SendMotion(Held(0.0));
+	Pump(*Server, Phone);
+	TestTrue(TEXT("Operate from the device is done"), IsOk(Control(*Server, Phone, TEXT("{\"action\":\"operate\"}"))));
+	const TSharedPtr<FJsonObject> Switch = Control(*Server, Phone, FString::Printf(TEXT("{\"action\":\"camera\",\"index\":%d}"), OtherIndex));
+	TestTrue(*FString::Printf(TEXT("Another camera from the device is done (%s)"), *MessageOf(Switch)), IsOk(Switch));
+	TestFalse(TEXT("and turns Operate off"), Operating->IsOperating());
+	TestTrue(TEXT("RoscCam serves that camera"), Server->GetCamera() == Other);
+	TestTrue(TEXT("and it is the panel's camera, selected in the level"), Panel->GetCamera() == Other && Other->IsSelected());
+	State = Latest(*Server, Phone, EMessage::State);
+	TestTrue(TEXT("The state names it"), State.IsValid() && State->GetStringField(TEXT("camera")) == Other->GetActorLabel() && State->GetIntegerField(TEXT("cameraIndex")) == OtherIndex);
+	TestTrue(TEXT("The first camera again"), IsOk(Control(*Server, Phone, FString::Printf(TEXT("{\"action\":\"camera\",\"index\":%d}"), CameraIndex))));
+
+	// Another support, while the device operates: Operate is turned off first.
+	const FRoscRigPreset& Handheld = Rosc::Rig::GetDefaultPreset(ERoscRigType::Handheld);
+	Phone.SendMotion(Held(0.0));
+	TestTrue(TEXT("Operate from the device is done again"), IsOk(Control(*Server, Phone, TEXT("{\"action\":\"operate\"}"))));
+	TestTrue(TEXT("Another support from the device is done"), IsOk(Control(*Server, Phone, FString::Printf(TEXT("{\"action\":\"support\",\"id\":\"%s\"}"), *Handheld.Id))));
+	TestFalse(TEXT("and turns Operate off"), Operating->IsOperating());
+	ARoscRig* NowOn = Rosc::GripEditing::FindRig(Camera);
+	TestTrue(TEXT("and puts the camera on that support"), NowOn != nullptr && NowOn->GetSpec().PresetId == Handheld.Id);
+	State = Latest(*Server, Phone, EMessage::State);
+	TestTrue(TEXT("The state gives its id"), State.IsValid() && State->GetStringField(TEXT("supportId")) == Handheld.Id);
+	TestTrue(TEXT("No support from the device is done"), IsOk(Control(*Server, Phone, TEXT("{\"action\":\"support\",\"id\":\"\"}"))));
+	TestNull(TEXT("and takes the camera off its support"), Rosc::GripEditing::FindRig(Camera));
+	State = Latest(*Server, Phone, EMessage::State);
+	TestTrue(TEXT("The state then has no support id and no style"), State.IsValid() && State->GetStringField(TEXT("supportId")).IsEmpty() && State->GetIntegerField(TEXT("style")) == INDEX_NONE);
+	return true;
+}
+
+/**
  * The picture a paired device is sent, over the engine's own frames: the camera's view (as the
  * storyboard frames take it) at 960 x 540 or more, 20 frames a second or more. Needs a renderer.
  */
@@ -666,7 +896,7 @@ bool FRoscCamPictureTest::RunTest(const FString& Parameters)
 		CleanUp();
 		return false;
 	}
-	Run->Phone.Send(EMessage::Hello, TEXT("{\"protocol\":1,\"device\":\"Test tablet\"}"));
+	Run->Phone.Send(EMessage::Hello, FString::Printf(TEXT("{\"protocol\":%d,\"device\":\"Test tablet\"}"), Rosc::Cam::ProtocolVersion));
 	if (!WaitFor(*Server, Run->Phone, EMessage::Welcome, Body))
 	{
 		AddError(TEXT("The editor did not welcome the device"));
