@@ -227,6 +227,24 @@ void URoscOperatingSubsystem::Zero()
 	bZeroPending = true;
 }
 
+void URoscOperatingSubsystem::SetScale(double NewScale)
+{
+	NewScale = FMath::Clamp(NewScale, Rosc::Take::MinDeviceScale, Rosc::Take::MaxDeviceScale);
+	const ARoscRig* Rig = OperatedRig.Get();
+	if (Rig != nullptr && !bZeroPending)
+	{
+		// The zero moves by what the change of scale would move the support, so it stays where it is.
+		const FRoscRigPose Before = Rosc::Take::DrivePose(Rig->GetSpec(), PoseAtZero, DeviceAtZero, DeviceNow, Rig->GetPose(), Scale);
+		const FRoscRigPose After = Rosc::Take::DrivePose(Rig->GetSpec(), PoseAtZero, DeviceAtZero, DeviceNow, Rig->GetPose(), NewScale);
+		for (int32 AxisIndex = 0; AxisIndex < RoscRigAxisCount; ++AxisIndex)
+		{
+			const ERoscRigAxis Axis = static_cast<ERoscRigAxis>(AxisIndex);
+			PoseAtZero.Set(Axis, PoseAtZero.Get(Axis) + Before.Get(Axis) - After.Get(Axis));
+		}
+	}
+	Scale = NewScale;
+}
+
 void URoscOperatingSubsystem::EditOperatedRig(ARoscRig* Rig, const FText& Description, TFunctionRef<void()> Edit)
 {
 	if (Rig == nullptr || Rig != OperatedRig.Get())
@@ -463,7 +481,8 @@ void URoscOperatingSubsystem::SampleDevice()
 		LastSampleSeconds = NowSeconds;
 		bZeroPending = false;
 	}
-	const FRoscRigPose Driven = Rosc::Take::DrivePose(Rig->GetSpec(), PoseAtZero, DeviceAtZero, Now, Rig->GetPose());
+	DeviceNow = Now;
+	const FRoscRigPose Driven = Rosc::Take::DrivePose(Rig->GetSpec(), PoseAtZero, DeviceAtZero, Now, Rig->GetPose(), Scale);
 	ShowPose(*Rig, Rosc::Take::DampPose(Rig->GetPose(), Driven, Damping, NowSeconds - LastSampleSeconds));
 	LastSampleSeconds = NowSeconds;
 }

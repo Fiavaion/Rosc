@@ -960,7 +960,7 @@ TSharedRef<SWidget> SRoscGripTab::BuildDeviceRows()
 	Add(FRoscStyle::RowPadding, MakeStatusLine("Icons.InfoWithColor", TAttribute<FText>::CreateSP(this, &SRoscGripTab::GetDeviceStatus)));
 	Add(FRoscStyle::RowPadding, MakeWarning(TAttribute<FText>::CreateSP(this, &SRoscGripTab::GetDeviceWarning)));
 
-	// A setting of the operating, not of the take, so it is not an undo step.
+	// Settings of the operating, not of the take, so they are not undo steps.
 	FSpinBoxArgs Damping;
 	Damping.Name = LOCTEXT("DampingLabel", "Damping");
 	Damping.ToolTip = LOCTEXT("DampingToolTip", "Makes the support follow the device more softly while you operate, a little behind it: at 100 % it trails by up to half a second, at 0 % it follows at once. Unlike Smoothing and Stabilise, which work on the take afterwards without lag, it acts live and adds lag, and the take records the damped motion.");
@@ -976,6 +976,22 @@ TSharedRef<SWidget> SRoscGripTab::BuildDeviceRows()
 	const FText DampingName = Damping.Name;
 	const TAttribute<FText> DampingToolTip = Damping.ToolTip;
 	Add(FRoscStyle::RowPadding, MakeRow(DampingName, DampingToolTip, MakeSpinBox(MoveTemp(Damping))));
+
+	FSpinBoxArgs Scale;
+	Scale.Name = LOCTEXT("ScaleLabel", "Scale");
+	Scale.ToolTip = LOCTEXT("ScaleToolTip", "Multiplies how far a free-moving support moves for the device's movement while you operate: at 3, carrying the device 1 m moves the support 3 m. The device's turn is not scaled. Changing it does not move the support; it applies to the movement from then on, and the take records the scaled motion.");
+	Scale.TransactionName = LOCTEXT("ScaleTransaction", "Scale");
+	Scale.Value = TAttribute<float>::CreateLambda([] { return static_cast<float>(URoscOperatingSubsystem::Get()->GetScale()); });
+	Scale.MinValue = TOptional<float>(static_cast<float>(Rosc::Take::MinDeviceScale));
+	Scale.MaxValue = TOptional<float>(static_cast<float>(Rosc::Take::MaxDeviceScale));
+	Scale.Delta = 0.1f;
+	Scale.MaxFractionalDigits = 1;
+	Scale.TypeInterface = MakeUnitInterface(EUnit::Multiplier);
+	Scale.OnDrag = [](float Factor) { URoscOperatingSubsystem::Get()->SetScale(Factor); };
+	Scale.OnCommit = Scale.OnDrag;
+	const FText ScaleName = Scale.Name;
+	const TAttribute<FText> ScaleToolTip = Scale.ToolTip;
+	Add(FRoscStyle::RowPadding, MakeRow(ScaleName, ScaleToolTip, MakeSpinBox(MoveTemp(Scale))));
 
 	Rows->AddSlot()
 	.AutoHeight()

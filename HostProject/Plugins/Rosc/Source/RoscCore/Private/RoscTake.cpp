@@ -280,7 +280,7 @@ bool Rosc::Take::IsFreeMoving(ERoscRigType Type)
 	return Type == ERoscRigType::Steadicam || Type == ERoscRigType::Handheld || Type == ERoscRigType::Drone;
 }
 
-FRoscRigPose Rosc::Take::DrivePose(const FRoscRigSpec& Spec, const FRoscRigPose& PoseAtZero, const FTransform& DeviceAtZero, const FTransform& DeviceNow, const FRoscRigPose& PreviousPose)
+FRoscRigPose Rosc::Take::DrivePose(const FRoscRigSpec& Spec, const FRoscRigPose& PoseAtZero, const FTransform& DeviceAtZero, const FTransform& DeviceNow, const FRoscRigPose& PreviousPose, double Scale)
 {
 	FRoscRigPose Pose = PoseAtZero;
 	const FRotator Zero = DeviceAtZero.Rotator();
@@ -301,7 +301,7 @@ FRoscRigPose Rosc::Take::DrivePose(const FRoscRigSpec& Spec, const FRoscRigPose&
 	if (IsFreeMoving(Spec.Type))
 	{
 		// The device's forward when zeroed is the camera's forward then, which is the head's pan on the rig.
-		const FVector Moved = FRotator(0.0, PoseAtZero.Pan - Zero.Yaw, 0.0).RotateVector(DeviceNow.GetLocation() - DeviceAtZero.GetLocation());
+		const FVector Moved = FRotator(0.0, PoseAtZero.Pan - Zero.Yaw, 0.0).RotateVector(Scale * (DeviceNow.GetLocation() - DeviceAtZero.GetLocation()));
 		const auto Move = [&](ERoscRigAxis Axis, double Distance)
 		{
 			if (Spec.GetAxis(Axis).bUsed)

@@ -82,8 +82,13 @@ namespace Rosc::Take
 	 * tilt and roll. On a free-moving support its movement is added to travel, traverse and lift,
 	 * read in the direction the camera looked when the device was zeroed. Each angle is carried on
 	 * from the previous pose, so a turn past half a circle does not jump back.
+	 * @param Scale How far the support moves for each unit the device moves; its turn is not scaled.
 	 */
-	ROSCCORE_API FRoscRigPose DrivePose(const FRoscRigSpec& Spec, const FRoscRigPose& PoseAtZero, const FTransform& DeviceAtZero, const FTransform& DeviceNow, const FRoscRigPose& PreviousPose);
+	ROSCCORE_API FRoscRigPose DrivePose(const FRoscRigSpec& Spec, const FRoscRigPose& PoseAtZero, const FTransform& DeviceAtZero, const FTransform& DeviceNow, const FRoscRigPose& PreviousPose, double Scale = 1.0);
+
+	/** The range of the scale of a device's movement: at 3, carrying it 1 m moves the support 3 m. */
+	inline constexpr double MinDeviceScale = 0.1;
+	inline constexpr double MaxDeviceScale = 10.0;
 
 	/** How far behind the device a support follows at full damping: the time constant of its follow, in seconds. */
 	inline constexpr double FullDampingSeconds = 0.5;

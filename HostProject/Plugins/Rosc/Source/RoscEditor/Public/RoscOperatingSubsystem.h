@@ -77,6 +77,14 @@ public:
 	void SetDamping(double NewDamping) { Damping = FMath::Clamp(NewDamping, 0.0, 1.0); }
 
 	/**
+	 * How far a free-moving support moves for each unit the device moves, from MinDeviceScale to
+	 * MaxDeviceScale; the device's turn is not scaled. A take records the scaled motion.
+	 */
+	double GetScale() const { return Scale; }
+	/** Changed while operating, the support stays where it is and the new scale applies to the movement from then on. */
+	void SetScale(double NewScale);
+
+	/**
 	 * Starts recording a take of the device's drive of the rig, once per frame of the sequence open
 	 * in Sequencer from its playhead, and plays the sequence. With none open, one is made and opened.
 	 * @return false with the reason in OutError.
@@ -157,6 +165,9 @@ private:
 	bool bZeroPending = false;
 	bool bDeviceLive = false;
 	double Damping = 0.0;
+	double Scale = 1.0;
+	/** Where the device was when last sampled. */
+	FTransform DeviceNow;
 	/** When the device was last sampled, for the damping. */
 	double LastSampleSeconds = 0.0;
 

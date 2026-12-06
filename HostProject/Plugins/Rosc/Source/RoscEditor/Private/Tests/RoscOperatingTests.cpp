@@ -510,6 +510,73 @@ bool FRoscOperateShowOnDeviceTest::RunTest(const FString& Parameters)
 }
 
 /**
+ * Scale: a free-moving support moves that many times as far as the device, and turns as far.
+ * Changed while operating, it does not move the support; it applies to the movement from then on.
+ * The Grip tab has its row.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRoscOperateScaleTest, "Rosc.Editor.Operate.Scale", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FRoscOperateScaleTest::RunTest(const FString& Parameters)
+{
+	URoscOperatingSubsystem* Operating = URoscOperatingSubsystem::Get();
+	ILiveLinkClient* Client = GetLiveLinkClient();
+	if (!TestNotNull(TEXT("Live Link is on"), Client))
+	{
+		return false;
+	}
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	ACineCameraActor* Camera = Rosc::CameraEditing::SpawnCamera(World, FTransform(FRotator::ZeroRotator, FVector(0.0, 0.0, 150.0)));
+	ARoscRig* Rig = Camera != nullptr ? Rosc::GripEditing::PutCameraOnRig(Camera, Rosc::Rig::GetDefaultPreset(ERoscRigType::Handheld)) : nullptr;
+	const TSharedRef<FTestDeviceSource> Source = FTestDeviceSource::Add(*Client);
+	ON_SCOPE_EXIT
+	{
+		Operating->StopOperating();
+		Operating->SetScale(1.0);
+		Source->Remove();
+		RemoveTripod(World, Camera);
+		GEditor->ResetTransaction(FText::FromString(TEXT("Rosc scale test")));
+	};
+	if (!TestNotNull(TEXT("A camera on a handheld rig"), Rig))
+	{
+		return false;
+	}
+	Rosc::GripEditing::EditRig(Rig, FText::FromString(TEXT("Lock Off")), [](ARoscRig& Edited) { Edited.Operator.Style = ERoscOperatorStyle::LockedOff; });
+	TestEqual(TEXT("The scale is 1 until it is set"), Operating->GetScale(), 1.0);
+	Operating->SetScale(20.0);
+	TestEqual(TEXT("and it goes no higher than 10"), Operating->GetScale(), 10.0);
+	Operating->SetScale(1.0);
+
+	const TSharedRef<FRoscCameraTarget> Target = MakeShared<FRoscCameraTarget>();
+	Target->SetCamera(Camera);
+	const TSharedRef<SRoscGripTab> Tab = SNew(SRoscGripTab, Target);
+	Tab->Tick(FGeometry(), FPlatformTime::Seconds(), 0.0f);
+	Tab->SlatePrepass(1.0f);
+	TestTrue(TEXT("The Grip tab has a Scale row"), ShowsText(Tab, TEXT("Scale")));
+
+	const FRoscRigPose Start = Rig->GetPose();
+	const auto Hold = [&Source, Operating](double Yaw, double Forward)
+	{
+		Source->Hold(FRotator(0.0, Yaw, 0.0), FVector(Forward, 0.0, 0.0));
+		Operating->Update();
+	};
+	FText Error;
+	Source->Hold(FRotator::ZeroRotator);
+	TestTrue(TEXT("The handheld rig is operated from the device"), Operating->StartOperating(Rig, TestDevice, Error));
+	Operating->Update();
+	Hold(0.0, 50.0);
+	TestEqual(TEXT("At scale 1 the support travels as far as the device"), Rig->GetPose().Travel, Start.Travel + 50.0, 0.01);
+
+	Operating->SetScale(3.0);
+	TestEqual(TEXT("Changing the scale while operating does not move the support"), Rig->GetPose().Travel, Start.Travel + 50.0, 0.01);
+	Hold(0.0, 50.0);
+	TestEqual(TEXT("nor does the next sample with the device where it was"), Rig->GetPose().Travel, Start.Travel + 50.0, 0.01);
+	Hold(20.0, 60.0);
+	TestEqual(TEXT("At scale 3 the device's further 10 cm moves the support 30 cm"), Rig->GetPose().Travel, Start.Travel + 80.0, 0.01);
+	TestEqual(TEXT("and its turn is not scaled"), Rig->GetPose().Pan, Start.Pan + 20.0, 0.01);
+	return true;
+}
+
+/**
  * The Grip tab's marks while a device operates the support: a mark is where the device holds it,
  * and undone, each step goes back to where the support was, not to a pose the device passed through.
  * Go to Mark zeroes the device there, so the support turns on from the mark.

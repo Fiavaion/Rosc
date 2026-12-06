@@ -266,6 +266,13 @@ bool FRoscTakeDriveTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("walking the way the device faced is travel"), Walking.Travel, 200.0, 1.e-3);
 	TestEqual(TEXT("with no sideways step"), Walking.Traverse, 0.0, 1.e-3);
 	TestEqual(TEXT("and crouching is lift"), Walking.Lift, 140.0, 1.e-3);
+	const FRoscRigPose Scaled = Rosc::Take::DrivePose(Handheld, HandAtZero, DeviceAtZero, Walked, HandAtZero, 3.0);
+	TestEqual(TEXT("at scale 3 it travels three times as far"), Scaled.Travel, 600.0, 1.e-3);
+	TestEqual(TEXT("and crouches three times as low"), Scaled.Lift, 120.0, 1.e-3);
+	const FTransform WalkedTurning(FRotator(5.0, 120.0, 0.0), Walked.GetLocation());
+	TestEqual(TEXT("but turns no further"), Rosc::Take::DrivePose(Handheld, HandAtZero, DeviceAtZero, WalkedTurning, HandAtZero, 3.0).Pan,
+		Rosc::Take::DrivePose(Handheld, HandAtZero, DeviceAtZero, WalkedTurning, HandAtZero).Pan, 1.e-9);
+	TestEqual(TEXT("At scale 1 it walks as it did"), Rosc::Take::DrivePose(Handheld, HandAtZero, DeviceAtZero, Walked, HandAtZero, 1.0).Travel, Walking.Travel, 1.e-9);
 	TestTrue(TEXT("handheld is free-moving"), Rosc::Take::IsFreeMoving(ERoscRigType::Handheld));
 	TestFalse(TEXT("a crane is not"), Rosc::Take::IsFreeMoving(ERoscRigType::Crane));
 	return true;

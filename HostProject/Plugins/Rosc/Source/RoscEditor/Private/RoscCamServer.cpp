@@ -1115,6 +1115,14 @@ bool URoscCamServer::HandleMotionControl(const FString& Action, const FJsonObjec
 			bOk = true;
 		}
 	}
+	else if (Action == TEXT("scale"))
+	{
+		if (ReadNumber(Control, TEXT("factor"), Rosc::Take::MinDeviceScale, Rosc::Take::MaxDeviceScale, Number, Message))
+		{
+			Operating->SetScale(Number);
+			bOk = true;
+		}
+	}
 	else if (Action == TEXT("smoothing"))
 	{
 		if (ReadIndex(Control, TEXT("level"), static_cast<int32>(UE_ARRAY_COUNT(Smoothings)), Index, Message))
@@ -1401,6 +1409,7 @@ FString URoscCamServer::MakeStateJson() const
 
 	const FRoscTakeProcessing& Processing = Operating->GetProcessing();
 	State->SetNumberField(TEXT("damping"), Percent(Operating->GetDamping()));
+	State->SetNumberField(TEXT("scale"), Operating->GetScale());
 	State->SetNumberField(TEXT("smoothing"), static_cast<int32>(Processing.Smoothing));
 	State->SetNumberField(TEXT("stabilise"), Percent(Processing.Stabilise));
 	const TSharedRef<FJsonObject> Locks = MakeShared<FJsonObject>();

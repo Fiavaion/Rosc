@@ -875,6 +875,7 @@ bool FRoscCamMotionTest::RunTest(const FString& Parameters)
 		Server->Stop();
 		Operating->SetProcessing(ProcessingBefore);
 		Operating->SetDamping(0.0);
+		Operating->SetScale(1.0);
 		RemoveCamera(World, Camera);
 		GEditor->ResetTransaction(FText::FromString(TEXT("Rosc RoscCam motion test")));
 	};
@@ -885,20 +886,23 @@ bool FRoscCamMotionTest::RunTest(const FString& Parameters)
 	}
 
 	for (const TCHAR* Refused : {
-		TEXT("{\"action\":\"damping\"}"), TEXT("{\"action\":\"damping\",\"percent\":120}"), TEXT("{\"action\":\"smoothing\",\"level\":4}"),
+		TEXT("{\"action\":\"damping\"}"), TEXT("{\"action\":\"damping\",\"percent\":120}"), TEXT("{\"action\":\"scale\"}"),
+		TEXT("{\"action\":\"scale\",\"factor\":0.05}"), TEXT("{\"action\":\"scale\",\"factor\":12}"), TEXT("{\"action\":\"smoothing\",\"level\":4}"),
 		TEXT("{\"action\":\"stabilise\",\"percent\":-5}"), TEXT("{\"action\":\"lock\",\"axis\":\"pan\"}"), TEXT("{\"action\":\"lock\",\"axis\":\"zoom\",\"on\":true}"),
 		TEXT("{\"action\":\"style\",\"index\":99}"), TEXT("{\"action\":\"intensity\",\"percent\":50}"), TEXT("{\"action\":\"take\",\"number\":3}") })
 	{
 		TestTrue(*FString::Printf(TEXT("%s is refused, with the reason"), Refused), IsRefused(Control(*Server, Phone, Refused)));
 	}
 	const FRoscOperator OperatorBefore = Rig->Operator;
-	TestTrue(TEXT("and nothing changes"), Operating->GetDamping() == 0.0 && Operating->GetProcessing().Smoothing == ProcessingBefore.Smoothing
+	TestTrue(TEXT("and nothing changes"), Operating->GetDamping() == 0.0 && Operating->GetScale() == 1.0 && Operating->GetProcessing().Smoothing == ProcessingBefore.Smoothing
 		&& Operating->GetProcessing().Stabilise == ProcessingBefore.Stabilise && Operating->GetProcessing().bLockPan == ProcessingBefore.bLockPan
 		&& Rig->Operator.Style == ERoscOperatorStyle::LockedOff);
 
 	// The damping and the take's processing.
 	TestTrue(TEXT("Damping from the device is done"), IsOk(Control(*Server, Phone, TEXT("{\"action\":\"damping\",\"percent\":40}"))));
 	TestEqual(TEXT("and sets the damping"), Operating->GetDamping(), 0.4, 1.e-9);
+	TestTrue(TEXT("Scale from the device is done"), IsOk(Control(*Server, Phone, TEXT("{\"action\":\"scale\",\"factor\":2.5}"))));
+	TestEqual(TEXT("and sets the scale"), Operating->GetScale(), 2.5, 1.e-9);
 	TestTrue(TEXT("Smoothing from the device is done"), IsOk(Control(*Server, Phone, TEXT("{\"action\":\"smoothing\",\"level\":0}"))));
 	TestTrue(TEXT("and turns the smoothing off"), Operating->GetProcessing().Smoothing == ERoscTakeSmoothing::Off);
 	TestTrue(TEXT("Stabilise from the device is done"), IsOk(Control(*Server, Phone, TEXT("{\"action\":\"stabilise\",\"percent\":60}"))));
@@ -907,7 +911,7 @@ bool FRoscCamMotionTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("and locks that axis alone"), Operating->GetProcessing().bLockTilt && !Operating->GetProcessing().bLockPan);
 	TSharedPtr<FJsonObject> State = Latest(*Server, Phone, EMessage::State);
 	const TSharedPtr<FJsonObject>* Locks = nullptr;
-	TestTrue(TEXT("The state gives them"), State.IsValid() && State->GetIntegerField(TEXT("damping")) == 40 && State->GetIntegerField(TEXT("smoothing")) == 0
+	TestTrue(TEXT("The state gives them"), State.IsValid() && State->GetIntegerField(TEXT("damping")) == 40 && State->GetNumberField(TEXT("scale")) == 2.5 && State->GetIntegerField(TEXT("smoothing")) == 0
 		&& State->GetIntegerField(TEXT("stabilise")) == 60 && State->TryGetObjectField(TEXT("locks"), Locks) && (*Locks)->GetBoolField(TEXT("tilt")));
 
 	// The operator's settings, each one undo step.
