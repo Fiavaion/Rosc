@@ -11,7 +11,8 @@ import 'screens.dart';
 
 enum Department {
   camera('Camera', Icons.videocam_outlined),
-  lens('Lens', Icons.camera_outlined);
+  lens('Lens', Icons.camera_outlined),
+  motion('Motion', Icons.tune);
 
   const Department(this.label, this.icon);
   final String label;
@@ -46,6 +47,7 @@ class DepartmentPanel extends StatelessWidget {
             children: switch (department) {
               Department.camera => _camera(),
               Department.lens => _lens(),
+              Department.motion => _motion(context),
             },
           ),
         ),
@@ -90,6 +92,110 @@ class DepartmentPanel extends StatelessWidget {
           onEnd: (mm) => link.control('zoom', {'mm': mm.round()}),
         ),
     ];
+  }
+
+  List<Widget> _motion(BuildContext context) {
+    final state = link.state;
+    final catalogue = link.catalogue;
+    String percent(double value) => '${value.round()} %';
+    return [
+      Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Text("Damping acts while operating; the take's settings act when the take is baked.", style: Theme.of(context).textTheme.bodySmall),
+      ),
+      ValueSlider(
+        label: 'Damping',
+        value: state.damping,
+        min: 0,
+        max: 100,
+        format: percent,
+        onEnd: (value) => link.control('damping', {'percent': value.round()}),
+      ),
+      _Pick('Smoothing', catalogue.smoothings, state.smoothing, (level) => link.control('smoothing', {'level': level})),
+      ValueSlider(
+        label: 'Stabilise',
+        value: state.stabilise,
+        min: 0,
+        max: 100,
+        format: percent,
+        onEnd: (value) => link.control('stabilise', {'percent': value.round()}),
+      ),
+      const _Heading('Locks'),
+      for (final (axis, label) in const [('pan', 'Pan'), ('tilt', 'Tilt'), ('roll', 'Roll'), ('position', 'Position')])
+        SwitchListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+          title: Text(label),
+          value: state.locks[axis] ?? false,
+          onChanged: (on) => link.control('lock', {'axis': axis, 'on': on}),
+        ),
+      const _Heading('Operator'),
+      _Pick('Style', catalogue.styles, state.style, (index) => link.control('style', {'index': index})),
+      ValueSlider(
+        label: 'Intensity',
+        value: state.intensity,
+        min: 0,
+        max: 200,
+        format: percent,
+        onEnd: (value) => link.control('intensity', {'percent': value.round()}),
+      ),
+      Row(
+        children: [
+          Expanded(child: Padding(padding: const EdgeInsets.only(left: 4), child: Text('Take ${state.take}'))),
+          IconButton(
+            onPressed: state.take > 1 ? () => link.control('take', {'number': state.take - 1}) : null,
+            icon: const Icon(Icons.remove),
+            tooltip: 'Previous take',
+          ),
+          IconButton(onPressed: () => link.control('take', {'number': state.take + 1}), icon: const Icon(Icons.add), tooltip: 'Next take'),
+        ],
+      ),
+      const SizedBox(height: 6),
+      FilledButton.tonal(
+        style: ButtonStyle(minimumSize: WidgetStateProperty.all(const Size(minTarget, minTarget))),
+        onPressed: state.hasTake && !state.recording ? () => link.control('discard') : null,
+        child: const Text('Discard Take'),
+      ),
+    ];
+  }
+}
+
+/// One of a list chosen from a menu, by its index.
+class _Pick extends StatelessWidget {
+  const _Pick(this.label, this.names, this.index, this.onPick);
+  final String label;
+  final List<String> names;
+  final int index;
+  final void Function(int) onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 4),
+      child: Row(
+        children: [
+          Text(label),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Semantics(
+              label: label,
+              child: DropdownButton<int>(
+                isExpanded: true,
+                value: index >= 0 && index < names.length ? index : null,
+                items: [
+                  for (var item = 0; item < names.length; item++)
+                    DropdownMenuItem(value: item, child: Text(names[item], overflow: TextOverflow.ellipsis)),
+                ],
+                onChanged: (chosen) {
+                  if (chosen != null && chosen != index) {
+                    onPick(chosen);
+                  }
+                },
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 

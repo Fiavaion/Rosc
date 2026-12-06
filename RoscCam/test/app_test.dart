@@ -102,12 +102,15 @@ void expectTargets(WidgetTester tester) {
   }
 }
 
-/// Scrolls the open panel until [finder] is in view.
-Future<void> scrollTo(WidgetTester tester, Finder finder) async {
-  await tester.scrollUntilVisible(finder, 80, scrollable: find.descendant(of: find.byType(DepartmentPanel), matching: find.byType(Scrollable)));
+/// Scrolls the open panel down, or [up], until [finder] is in view.
+Future<void> scrollTo(WidgetTester tester, Finder finder, {bool up = false}) async {
+  await tester.scrollUntilVisible(finder, up ? -80 : 80, scrollable: find.descendant(of: find.byType(DepartmentPanel), matching: find.byType(Scrollable)));
   await tester.ensureVisible(finder);
   await tester.pumpAndSettle();
 }
+
+/// The slider of the [ValueSlider] with this label.
+Finder sliderOf(String label) => find.descendant(of: find.widgetWithText(ValueSlider, label), matching: find.byType(Slider));
 
 /// Disconnects, as the operator would, and tidies up.
 Future<void> finish(WidgetTester tester, FakeEditor editor, RoscCamController controller) async {
@@ -329,6 +332,69 @@ void main() {
     editor.say(MessageType.state, {...zoom, 'zoom': {'widest': 24, 'longest': 70, 'now': sent['mm']}});
     await tester.pumpAndSettle();
     expect(find.text('${sent['mm']} mm'), findsOneWidget);
+    await finish(tester, editor, controller);
+  });
+
+  testWidgets('the motion panel sets damping, the take and the operator, each slider once when its drag ends', (tester) async {
+    final state = {
+      'damping': 0, 'smoothing': 2, 'stabilise': 25, 'style': 3, 'intensity': 100, 'take': 1, 'hasTake': false,
+      'locks': {'pan': true, 'tilt': false, 'roll': false, 'position': false},
+    };
+    final (editor, controller) = await pairedCamera(tester, state);
+    await openPanel(tester, 'Motion');
+    expectTargets(tester);
+    expect(find.textContaining('Damping acts while operating'), findsOneWidget);
+
+    for (final (label, action) in [('Damping', 'damping'), ('Stabilise', 'stabilise'), ('Intensity', 'intensity')]) {
+      await scrollTo(tester, sliderOf(label));
+      await tester.drag(sliderOf(label), const Offset(40, 0));
+      await tester.pumpAndSettle();
+      final sent = editor.controls.where((c) => c?['action'] == action).toList();
+      expect(sent, hasLength(1), reason: '$label is sent once, when the drag ends');
+      expect(sent.single!['percent'], isA<int>());
+    }
+    expect(editor.controls.map((c) => c!['percent']).toList(), everyElement(allOf(greaterThan(0), lessThanOrEqualTo(200))));
+
+    editor.sent.clear();
+    await scrollTo(tester, find.text('Medium'), up: true);
+    await tester.tap(find.text('Medium'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Heavy').last);
+    await tester.pumpAndSettle();
+    await scrollTo(tester, find.text('Pan'));
+    await tester.tap(find.text('Pan'));
+    await scrollTo(tester, find.text('Tilt'));
+    await tester.tap(find.text('Tilt'));
+    await scrollTo(tester, find.text('Steadicam'));
+    await tester.tap(find.text('Steadicam'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Handheld').last);
+    await tester.pumpAndSettle();
+    await scrollTo(tester, find.text('Discard Take'));
+    expect(tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.remove)).onPressed, isNull, reason: 'no take before the first');
+    await tester.tap(find.byTooltip('Next take'));
+    expect(tester.widget<ButtonStyleButton>(find.widgetWithText(FilledButton, 'Discard Take')).enabled, isFalse, reason: 'no take yet');
+    expect(editor.controls, [
+      {'action': 'smoothing', 'level': 3},
+      {'action': 'lock', 'axis': 'pan', 'on': false},
+      {'action': 'lock', 'axis': 'tilt', 'on': true},
+      {'action': 'style', 'index': 4},
+      {'action': 'take', 'number': 2},
+    ]);
+
+    editor.sent.clear();
+    editor.say(MessageType.state, {...state, 'take': 2, 'hasTake': true});
+    await tester.pumpAndSettle();
+    expect(find.text('Take 2'), findsOneWidget);
+    await tester.tap(find.byTooltip('Previous take'));
+    await tester.tap(find.text('Discard Take'));
+    expect(editor.controls, [
+      {'action': 'take', 'number': 1},
+      {'action': 'discard'},
+    ]);
+    editor.say(MessageType.state, {...state, 'hasTake': true, 'recording': true});
+    await tester.pumpAndSettle();
+    expect(tester.widget<ButtonStyleButton>(find.widgetWithText(FilledButton, 'Discard Take')).enabled, isFalse, reason: 'not while recording');
     await finish(tester, editor, controller);
   });
 }
