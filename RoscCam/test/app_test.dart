@@ -112,6 +112,10 @@ Future<void> scrollTo(WidgetTester tester, Finder finder, {bool up = false}) asy
 /// The slider of the [ValueSlider] with this label.
 Finder sliderOf(String label) => find.descendant(of: find.widgetWithText(ValueSlider, label), matching: find.byType(Slider));
 
+/// The positions panel's controls for the position with this label.
+Finder position(String label) =>
+    find.ancestor(of: find.text(label), matching: find.byWidgetPredicate((widget) => '${widget.runtimeType}' == '_PositionControls'));
+
 /// Disconnects, as the operator would, and tidies up.
 Future<void> finish(WidgetTester tester, FakeEditor editor, RoscCamController controller) async {
   controller.disconnect();
@@ -425,6 +429,61 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('more'), findsNothing, reason: 'two warnings show as they are');
     expect(tester.getRect(find.byType(WarningList)).height, lessThanOrEqualTo(100), reason: 'one line each');
+    await finish(tester, editor, controller);
+  });
+
+  testWidgets('the positions panel marks, goes to and times the positions, and bakes the move through them', (tester) async {
+    final positions = [
+      {'label': 'Mark 1', 'seconds': 4, 'easeIn': 25, 'easeOut': 25},
+      {'label': 'Mark 2', 'seconds': 6, 'easeIn': 25, 'easeOut': 50},
+      {'label': 'Mark 3', 'seconds': 3, 'easeIn': 0, 'easeOut': 0},
+    ];
+    final (editor, controller) = await pairedCamera(tester, {'positions': positions});
+    await openPanel(tester, 'Positions');
+    expectTargets(tester);
+    await tester.tap(find.text('Mark Position'));
+    expect(find.descendant(of: position('Mark 1'), matching: find.text('Go')), findsOneWidget);
+
+    final mark2 = position('Mark 2');
+    Finder inMark2(Finder finder) => find.descendant(of: mark2, matching: finder);
+    await scrollTo(tester, inMark2(find.text('Go')));
+    await tester.tap(inMark2(find.text('Go')));
+    await tester.tap(inMark2(find.text('Re-mark')));
+    await tester.tap(inMark2(find.text('Remove')));
+    expect(editor.controls, [
+      {'action': 'markPosition'},
+      {'action': 'goToPosition', 'index': 1},
+      {'action': 'remarkPosition', 'index': 1},
+      {'action': 'removePosition', 'index': 1},
+    ]);
+    expect(find.descendant(of: position('Mark 1'), matching: find.byType(Slider)), findsNothing,
+        reason: 'a move starts from the first position');
+
+    editor.sent.clear();
+    final easeIn = inMark2(sliderOf('Ease in'));
+    await scrollTo(tester, easeIn);
+    await tester.drag(easeIn, const Offset(400, 0));
+    await tester.pumpAndSettle();
+    expect(editor.controls, [
+      {'action': 'moveTiming', 'index': 1, 'seconds': 6, 'easeIn': 50, 'easeOut': 50},
+    ], reason: 'all three at once, when the drag ends, and the ease in no more than the ease out leaves');
+    final moveTime = inMark2(sliderOf('Move time'));
+    await scrollTo(tester, moveTime, up: true);
+    await tester.drag(moveTime, const Offset(-30, 0));
+    await tester.pumpAndSettle();
+    final timing = editor.controls.last!;
+    expect([timing['index'], timing['easeIn'], timing['easeOut']], [1, 25, 50]);
+    final seconds = timing['seconds']! as num;
+    expect(seconds, isNot(6));
+    expect(seconds * 10, closeTo((seconds * 10).round(), 1e-9), reason: 'in tenths of a second, as the panel has it');
+    expect(editor.controls, hasLength(2));
+
+    await scrollTo(tester, find.text('Bake Move'));
+    await tester.tap(find.text('Bake Move'));
+    expect(editor.controls.last, {'action': 'bakeMove'});
+    editor.say(MessageType.state, {'positions': positions.sublist(0, 1)});
+    await tester.pumpAndSettle();
+    expect(tester.widget<ButtonStyleButton>(find.widgetWithText(FilledButton, 'Bake Move')).enabled, isFalse, reason: 'a move needs two positions');
     await finish(tester, editor, controller);
   });
 }

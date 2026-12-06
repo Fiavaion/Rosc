@@ -7,12 +7,14 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import 'link.dart';
+import 'protocol.dart';
 import 'screens.dart';
 
 enum Department {
   camera('Camera', Icons.videocam_outlined),
   lens('Lens', Icons.camera_outlined),
   motion('Motion', Icons.tune),
+  positions('Positions', Icons.place_outlined),
   warnings('Warnings', Icons.warning_amber, onRail: false);
 
   const Department(this.label, this.icon, {this.onRail = true});
@@ -52,6 +54,7 @@ class DepartmentPanel extends StatelessWidget {
               Department.camera => _camera(),
               Department.lens => _lens(),
               Department.motion => _motion(context),
+              Department.positions => _positions(context),
               Department.warnings => _warnings(),
             },
           ),
@@ -96,6 +99,18 @@ class DepartmentPanel extends StatelessWidget {
           format: (mm) => '${mm.round()} mm',
           onEnd: (mm) => link.control('zoom', {'mm': mm.round()}),
         ),
+    ];
+  }
+
+  List<Widget> _positions(BuildContext context) {
+    final positions = link.state.positions;
+    return [
+      const SizedBox(height: 4),
+      FilledButton.tonal(style: _targetStyle, onPressed: () => link.control('markPosition'), child: const Text('Mark Position')),
+      if (positions.isEmpty) const _None('No position marked yet.'),
+      for (var index = 0; index < positions.length; index++) _PositionControls(link: link, index: index, position: positions[index]),
+      const SizedBox(height: 12),
+      FilledButton(style: _targetStyle, onPressed: positions.length >= 2 ? () => link.control('bakeMove') : null, child: const Text('Bake Move')),
     ];
   }
 
@@ -175,11 +190,93 @@ class DepartmentPanel extends StatelessWidget {
       ),
       const SizedBox(height: 6),
       FilledButton.tonal(
-        style: ButtonStyle(minimumSize: WidgetStateProperty.all(const Size(minTarget, minTarget))),
+        style: _targetStyle,
         onPressed: state.hasTake && !state.recording ? () => link.control('discard') : null,
         child: const Text('Discard Take'),
       ),
     ];
+  }
+}
+
+final ButtonStyle _targetStyle = ButtonStyle(minimumSize: WidgetStateProperty.all(const Size(minTarget, minTarget)));
+
+/// Narrower side padding, so three buttons share a row.
+final ButtonStyle _compactStyle = _targetStyle.copyWith(padding: WidgetStateProperty.all(const EdgeInsets.symmetric(horizontal: 4)));
+
+/// A marked position: go to it, mark it again or remove it, and, for all but the first, how the
+/// support arrives at it from the one before.
+class _PositionControls extends StatelessWidget {
+  const _PositionControls({required this.link, required this.index, required this.position});
+  final EditorLink link;
+  final int index;
+  final Position position;
+
+  Widget _button(String label, String action) => Expanded(
+        child: OutlinedButton(
+          style: _compactStyle,
+          onPressed: () => link.control(action, {'index': index}),
+          child: FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1)),
+        ),
+      );
+
+  /// The move's timing, all three together, with one of them changed.
+  void _time({double? seconds, double? easeIn, double? easeOut}) => link.control('moveTiming', {
+        'index': index,
+        'seconds': seconds ?? position.seconds,
+        'easeIn': easeIn ?? position.easeIn,
+        'easeOut': easeOut ?? position.easeOut,
+      });
+
+  @override
+  Widget build(BuildContext context) {
+    String percent(double value) => '${value.round()} %';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 14, 4, 4),
+          child: Text(position.label, style: Theme.of(context).textTheme.titleSmall),
+        ),
+        Row(
+          children: [
+            _button('Go', 'goToPosition'),
+            const SizedBox(width: 4),
+            _button('Re-mark', 'remarkPosition'),
+            const SizedBox(width: 4),
+            _button('Remove', 'removePosition'),
+          ],
+        ),
+        // The first position's timing is not used: a move starts from it.
+        if (index > 0) ...[
+          ValueSlider(
+            label: 'Move time',
+            value: position.seconds,
+            min: 0.1,
+            max: position.seconds > 30 ? position.seconds : 30,
+            step: 0.1,
+            format: (seconds) => '${seconds.toStringAsFixed(1)} s',
+            onEnd: (seconds) => _time(seconds: (seconds * 10).round() / 10),
+          ),
+          // The two eases share the move, so each can take only what the other leaves.
+          ValueSlider(
+            label: 'Ease in',
+            value: position.easeIn,
+            min: 0,
+            max: 100 - position.easeOut,
+            format: percent,
+            onEnd: (value) => _time(easeIn: value.roundToDouble()),
+          ),
+          ValueSlider(
+            label: 'Ease out',
+            value: position.easeOut,
+            min: 0,
+            max: 100 - position.easeIn,
+            format: percent,
+            onEnd: (value) => _time(easeOut: value.roundToDouble()),
+          ),
+        ],
+      ],
+    );
   }
 }
 
