@@ -101,11 +101,12 @@ decided with it:
   second, so it carries only what is chosen, as indices and ids into the Catalogue.
 - **A dragged value is one control.** The app sends a slider's value when the drag ends, so a drag
   is one step in the undo history, as a drag in the panel is.
-- **Damping is the one thing that acts live.** Decision 4's source takes the newest motion at once,
-  because an operator feels any delay. That stays the default. Damping is a setting the operator
-  turns up, knowing the support then follows a little behind; the take records the damped motion,
-  so what is seen is what is recorded. Smoothing and Stabilise still act on the take afterwards,
-  without lag.
+- **Damping and Scale act live; the rest acts on the take.** Decision 4's source takes the newest
+  motion at once, because an operator feels any delay. That stays the default. Damping is a setting
+  the operator turns up, knowing the support then follows a little behind. Scale multiplies how far
+  the device's movement carries a free-moving support, so a few steps in a room can be a long move
+  in the level. The take records the damped, scaled motion, so what is seen is what is recorded.
+  Smoothing and Stabilise still act on the take afterwards, without lag.
 - **A position is marked from where the device holds the support.** Mark Position while operating
   stores the pose the device has driven the support to. Going to a mark while operating zeroes the
   device there, so the operator carries on from the mark.

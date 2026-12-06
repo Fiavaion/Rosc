@@ -143,6 +143,7 @@ The motion:
 | `action` | Other fields | Does what the panel's control does |
 |---|---|---|
 | `damping` | `percent`: 0 to 100 | Damping, below |
+| `scale` | `factor`: 0.1 to 10 | Scale, below |
 | `smoothing` | `level`: index into `smoothings` | The take's Smoothing |
 | `stabilise` | `percent`: 0 to 100 | The take's Stabilise |
 | `lock` | `axis`: `pan`, `tilt`, `roll` or `position`; `on` | One of the take's locks |
@@ -150,9 +151,13 @@ The motion:
 | `intensity` | `percent`: 0 to 200 | The operator's Intensity |
 | `take` | `number`: 1 or more | The operator's Take |
 
-Damping is the one setting here that acts while the device drives the support, not on the take
-afterwards: the support follows the device more softly, a little behind it. At 0 it follows at
+Damping acts while the device drives the support, not on the take afterwards: the support follows the device more softly, a little behind it. At 0 it follows at
 once, as in version 1. A take records what the support did, so it records the damped motion.
+
+Scale acts while the device drives the support too. It multiplies the device's movement, not its
+turn: at 3, carrying the device 1 m moves a free-moving support 3 m. At 1 the support moves as far
+as the device, as in version 1. Changing it while operating does not move the support; the new
+scale is used for the movement from then on.
 
 The positions (the Grip tab's Marks):
 
@@ -177,7 +182,7 @@ Sent when it changes, and at least twice a second.
   "cameraIndex": 0, "bodyId": "arri-alexa-35", "kitId": "arri-signature-primes", "lensIndex": 2,
   "zoom": { "widest": 24, "longest": 70, "now": 35 },
   "supportId": "steadicam",
-  "damping": 0, "smoothing": 2, "stabilise": 25,
+  "damping": 0, "scale": 1, "smoothing": 2, "stabilise": 25,
   "locks": { "pan": false, "tilt": false, "roll": false, "position": false },
   "style": 3, "intensity": 100, "take": 1,
   "positions": [
@@ -193,6 +198,7 @@ Sent when it changes, and at least twice a second.
   has no camera package or no support.
 - `zoom` is there only while the lens on the camera is a zoom; its numbers are focal lengths in mm.
 - `damping`, `stabilise`, `intensity`, `easeIn` and `easeOut` are in percent.
+- `scale` is a factor: 1 moves the support as far as the device moves.
 - `positions` are the support's marks in order. The first mark's timing is not used: a move starts
   from it.
 
