@@ -919,6 +919,128 @@ bool FRoscCamMotionTest::RunTest(const FString& Parameters)
 }
 
 /**
+ * Protocol 2's positions, the Grip tab's marks: each control does what the tab's does, as one undo
+ * step. While the device operates, a mark is where the device holds the support, undoing it does
+ * not leave the support on a pose the device passed through, and going to a mark zeroes the
+ * device there, so the operator carries on from the mark without a jump.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRoscCamPositionsTest, "Rosc.Editor.RoscCam.Positions", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FRoscCamPositionsTest::RunTest(const FString& Parameters)
+{
+	URoscCamServer* Server = URoscCamServer::Get();
+	URoscOperatingSubsystem* Operating = URoscOperatingSubsystem::Get();
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	ARoscRig* Rig = nullptr;
+	ACineCameraActor* Camera = MakeCameraOnTripod(World, Rig);
+	ULevelSequence* Sequence = NewObject<ULevelSequence>(GetTransientPackage(), NAME_None, RF_Transactional);
+	Sequence->Initialize();
+	Sequence->GetMovieScene()->SetDisplayRate(FFrameRate(24, 1));
+	Sequence->GetMovieScene()->SetPlaybackRange(TRange<FFrameNumber>(0, Sequence->GetMovieScene()->GetTickResolution().AsFrameNumber(20.0).Value));
+	ON_SCOPE_EXIT
+	{
+		Server->Stop();
+		Operating->StopOperating();
+		ULevelSequenceEditorBlueprintLibrary::CloseLevelSequence();
+		RemoveCamera(World, Camera);
+		GEditor->ResetTransaction(FText::FromString(TEXT("Rosc RoscCam positions test")));
+	};
+	FTestClient Phone;
+	if (!TestNotNull(TEXT("A camera on a tripod"), Rig) || !TestTrue(TEXT("The device pairs"), StartAndPair(*Server, Camera, Phone)))
+	{
+		return false;
+	}
+	const auto PanTo = [Rig](double Pan)
+	{
+		Rosc::GripEditing::EditRig(Rig, FText::FromString(TEXT("Pan")), [Pan](ARoscRig& Edited)
+		{
+			FRoscRigPose Pose = Edited.GetPose();
+			Pose.Pan = Pan;
+			Edited.SetPose(Pose);
+		});
+	};
+	const auto MarkPan = [Rig](int32 Index) { return Rig->Marks.IsValidIndex(Index) ? Rig->Marks[Index].Pose.Pan : TNumericLimits<double>::Max(); };
+
+	// Two marks, and the move between them.
+	PanTo(0.0);
+	TestTrue(TEXT("Mark Position from the device is done"), IsOk(Control(*Server, Phone, TEXT("{\"action\":\"markPosition\"}"))));
+	PanTo(20.0);
+	TestTrue(TEXT("and again"), IsOk(Control(*Server, Phone, TEXT("{\"action\":\"markPosition\"}"))));
+	TestTrue(TEXT("Each stores where the support is"), Rig->Marks.Num() == 2 && MarkPan(0) == 0.0 && MarkPan(1) == 20.0);
+	for (const TCHAR* Refused : {
+		TEXT("{\"action\":\"goToPosition\"}"), TEXT("{\"action\":\"removePosition\",\"index\":2}"), TEXT("{\"action\":\"remarkPosition\",\"index\":-1}"),
+		TEXT("{\"action\":\"moveTiming\",\"index\":0,\"seconds\":5,\"easeIn\":20,\"easeOut\":20}"), TEXT("{\"action\":\"moveTiming\",\"index\":1,\"seconds\":0,\"easeIn\":20,\"easeOut\":20}"),
+		TEXT("{\"action\":\"moveTiming\",\"index\":1,\"seconds\":5,\"easeIn\":70,\"easeOut\":50}"), TEXT("{\"action\":\"moveTiming\",\"index\":1,\"seconds\":5,\"easeIn\":20}") })
+	{
+		TestTrue(*FString::Printf(TEXT("%s is refused, with the reason"), Refused), IsRefused(Control(*Server, Phone, Refused)));
+	}
+	const FRoscMoveTiming TimingBefore = Rig->Marks[1].Arrival;
+	TestTrue(TEXT("and nothing changes"), Rig->Marks.Num() == 2 && Rig->Marks[1].Arrival.DurationSeconds == TimingBefore.DurationSeconds);
+	TestTrue(TEXT("The move's timing from the device is done"), IsOk(Control(*Server, Phone, TEXT("{\"action\":\"moveTiming\",\"index\":1,\"seconds\":6,\"easeIn\":30,\"easeOut\":40}"))));
+	const FRoscMoveTiming& Timing = Rig->Marks[1].Arrival;
+	TestTrue(TEXT("and sets the move time and eases"), Timing.DurationSeconds == 6.0 && FMath::IsNearlyEqual(Timing.EaseInFraction, 0.3) && FMath::IsNearlyEqual(Timing.EaseOutFraction, 0.4));
+	TSharedPtr<FJsonObject> State = Latest(*Server, Phone, EMessage::State);
+	const TArray<TSharedPtr<FJsonValue>>* Positions = nullptr;
+	if (TestTrue(TEXT("The state lists the positions"), State.IsValid() && State->TryGetArrayField(TEXT("positions"), Positions) && Positions->Num() == 2))
+	{
+		const TSharedPtr<FJsonObject> Second = (*Positions)[1]->AsObject();
+		TestEqual(TEXT("by the Grip tab's names"), Second->GetStringField(TEXT("label")), FString(TEXT("Mark 2")));
+		TestTrue(TEXT("with their timing"), Second->GetNumberField(TEXT("seconds")) == 6.0 && Second->GetNumberField(TEXT("easeIn")) == 30.0 && Second->GetNumberField(TEXT("easeOut")) == 40.0);
+	}
+	TestTrue(TEXT("The timing is one undo step"), GEditor->UndoTransaction() && Rig->Marks[1].Arrival.DurationSeconds == TimingBefore.DurationSeconds
+		&& Rig->Marks[1].Arrival.EaseInFraction == TimingBefore.EaseInFraction);
+
+	// Re-mark, go to, remove, bake.
+	PanTo(5.0);
+	TestTrue(TEXT("Re-mark from the device is done"), IsOk(Control(*Server, Phone, TEXT("{\"action\":\"remarkPosition\",\"index\":0}"))));
+	TestEqual(TEXT("and moves the mark to where the support is"), MarkPan(0), 5.0);
+	TestTrue(TEXT("in one undo step"), GEditor->UndoTransaction() && MarkPan(0) == 0.0);
+	TestTrue(TEXT("Going to a mark from the device is done"), IsOk(Control(*Server, Phone, TEXT("{\"action\":\"goToPosition\",\"index\":1}"))));
+	TestEqual(TEXT("and puts the support on it"), Rig->GetPose().Pan, 20.0, 1.e-6);
+	TestTrue(TEXT("Removing a mark from the device is done"), IsOk(Control(*Server, Phone, TEXT("{\"action\":\"removePosition\",\"index\":0}"))));
+	TestTrue(TEXT("and removes it"), Rig->Marks.Num() == 1 && MarkPan(0) == 20.0);
+	TestTrue(TEXT("in one undo step"), GEditor->UndoTransaction() && Rig->Marks.Num() == 2);
+	if (TestTrue(TEXT("The sequence opens in Sequencer"), ULevelSequenceEditorBlueprintLibrary::OpenLevelSequence(Sequence)))
+	{
+		const TSharedPtr<FJsonObject> Bake = Control(*Server, Phone, TEXT("{\"action\":\"bakeMove\"}"));
+		TestTrue(*FString::Printf(TEXT("Bake to Sequencer from the device is done (%s)"), *MessageOf(Bake)), IsOk(Bake));
+		TestTrue(TEXT("and says where it went"), MessageOf(Bake).Contains(Sequence->GetName()));
+	}
+
+	// While the device operates: a mark is where the device holds the support.
+	PanTo(0.0);
+	Phone.SendMotion(Held(0.0));
+	Pump(*Server, Phone);
+	TestTrue(TEXT("Operate from the device is done"), IsOk(Control(*Server, Phone, TEXT("{\"action\":\"operate\"}"))));
+	Pump(*Server, Phone);
+	Phone.SendMotion(Held(30.0));
+	Pump(*Server, Phone);
+	Pump(*Server, Phone);
+	TestEqual(TEXT("The device pans the head 30°"), Rig->GetPose().Pan, 30.0, 0.01);
+	TestTrue(TEXT("Mark Position while operating is done"), IsOk(Control(*Server, Phone, TEXT("{\"action\":\"markPosition\"}"))));
+	TestEqual(TEXT("and stores where the device holds the support"), MarkPan(2), 30.0, 0.01);
+
+	// Going to a mark: the support is put on it and the device zeroed there, so turning on carries on from the mark.
+	Phone.SendMotionWithControl(Held(50.0), TEXT("{\"action\":\"goToPosition\",\"index\":1}"));
+	TArray<uint8> Body;
+	TestTrue(TEXT("Going to a mark while operating is done"), WaitFor(*Server, Phone, EMessage::Result, Body) && IsOk(ToJson(Body)));
+	Pump(*Server, Phone);
+	Pump(*Server, Phone);
+	TestEqual(TEXT("The support stays on the mark, with the device held elsewhere"), Rig->GetPose().Pan, 20.0, 0.01);
+	Phone.SendMotion(Held(60.0));
+	Pump(*Server, Phone);
+	Pump(*Server, Phone);
+	TestEqual(TEXT("and turns on from it as the device turns"), Rig->GetPose().Pan, 30.0, 0.01);
+
+	// Undone, the steps taken while operating go back to where the support was, not to a pose the device passed through.
+	TestTrue(TEXT("Release from the device is done"), IsOk(Control(*Server, Phone, TEXT("{\"action\":\"release\"}"))));
+	TestTrue(TEXT("Operating is undone"), GEditor->UndoTransaction() && FMath::IsNearlyEqual(Rig->GetPose().Pan, 20.0, 0.01));
+	TestTrue(TEXT("then going to the mark"), GEditor->UndoTransaction() && FMath::IsNearlyEqual(Rig->GetPose().Pan, 30.0, 0.01));
+	TestTrue(TEXT("then the mark, back to where the support was before operating"), GEditor->UndoTransaction() && Rig->Marks.Num() == 2 && FMath::IsNearlyEqual(Rig->GetPose().Pan, 0.0, 0.01));
+	return true;
+}
+
+/**
  * The picture a paired device is sent, over the engine's own frames: the camera's view (as the
  * storyboard frames take it) at 960 x 540 or more, 20 frames a second or more. Needs a renderer.
  */

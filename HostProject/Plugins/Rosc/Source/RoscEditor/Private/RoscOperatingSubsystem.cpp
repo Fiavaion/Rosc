@@ -227,6 +227,23 @@ void URoscOperatingSubsystem::Zero()
 	bZeroPending = true;
 }
 
+void URoscOperatingSubsystem::EditOperatedRig(ARoscRig* Rig, const FText& Description, TFunctionRef<void()> Edit)
+{
+	if (Rig == nullptr || Rig != OperatedRig.Get())
+	{
+		Edit();
+		return;
+	}
+	// The rig is saved for undo as it was before operating, as KeepPose saves it.
+	const FScopedTransaction Transaction(Description);
+	const FRoscRigPose Driven = Rig->GetPose();
+	Rig->SetPose(PoseBeforeOperating);
+	Rig->Modify();
+	Rig->SetPose(Driven);
+	Edit();
+	PoseBeforeOperating = Rig->GetPose();
+}
+
 bool URoscOperatingSubsystem::StartRecording(FText& OutError)
 {
 	ARoscRig* Rig = OperatedRig.Get();

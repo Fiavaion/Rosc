@@ -82,6 +82,7 @@ private:
 	bool HandleTakeControl(const FString& Action, const FJsonObject& Control, bool& bOk, FText& Message);
 	bool HandleCameraControl(const FString& Action, const FJsonObject& Control, bool& bOk, FText& Message);
 	bool HandleMotionControl(const FString& Action, const FJsonObject& Control, bool& bOk, FText& Message);
+	bool HandlePositionControl(const FString& Action, const FJsonObject& Control, bool& bOk, FText& Message);
 
 	void SendCatalogue();
 	void SendState();

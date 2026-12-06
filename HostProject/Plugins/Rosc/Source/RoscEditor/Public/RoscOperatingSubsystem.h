@@ -53,6 +53,15 @@ public:
 	/** Takes the way the device is held now as the rig's present pose. */
 	void Zero();
 
+	/**
+	 * Edits a rig as one undo step. While the rig is operated, the step takes in where the device has
+	 * driven it so far: undone, the rig goes back to where it was before operating (or before the last
+	 * such edit), as undoing StopOperating's step would, not to a pose the device passed through; and
+	 * StopOperating's step then starts from the edited rig. Otherwise the edit is made as it is.
+	 * @param Edit Makes the change, in a transaction of its own or none: it becomes part of this one.
+	 */
+	void EditOperatedRig(ARoscRig* Rig, const FText& Description, TFunctionRef<void()> Edit);
+
 	bool IsOperating() const { return OperatedRig.IsValid(); }
 	ARoscRig* GetOperatedRig() const { return OperatedRig.Get(); }
 	FName GetDevice() const { return Device; }

@@ -330,6 +330,41 @@ namespace
 		return bOk;
 	}
 
+	/** The Grip tab's Move time, Ease in and Ease out of the move into a mark, set together as one undo step, within the tab's ranges. */
+	bool SetMoveTiming(URoscOperatingSubsystem& Operating, ARoscRig& Rig, int32 MarkIndex, const FJsonObject& Control, FText& OutMessage)
+	{
+		double Seconds = 0.0;
+		double EaseIn = 0.0;
+		double EaseOut = 0.0;
+		if (MarkIndex == 0)
+		{
+			OutMessage = LOCTEXT("FirstMarkTiming", "The first mark has no move into it: a move starts from it.");
+			return false;
+		}
+		if (!ReadNumber(Control, TEXT("seconds"), 0.1, 600.0, Seconds, OutMessage) || !ReadNumber(Control, TEXT("easeIn"), 0.0, 100.0, EaseIn, OutMessage)
+			|| !ReadNumber(Control, TEXT("easeOut"), 0.0, 100.0, EaseOut, OutMessage))
+		{
+			return false;
+		}
+		if (EaseIn + EaseOut > 100.0)
+		{
+			OutMessage = LOCTEXT("EasesTooLong", "Ease in and ease out share the move: together they come to 100 % at most.");
+			return false;
+		}
+		const FText Description = LOCTEXT("ChangeMoveTiming", "Change Move Timing");
+		Operating.EditOperatedRig(&Rig, Description, [&Rig, &Description, MarkIndex, Seconds, EaseIn, EaseOut]
+		{
+			Rosc::GripEditing::EditRig(&Rig, Description, [MarkIndex, Seconds, EaseIn, EaseOut](ARoscRig& Edited)
+			{
+				FRoscMoveTiming& Timing = Edited.Marks[MarkIndex].Arrival;
+				Timing.DurationSeconds = Seconds;
+				Timing.EaseInFraction = EaseIn / 100.0;
+				Timing.EaseOutFraction = EaseOut / 100.0;
+			});
+		});
+		return true;
+	}
+
 	/** What the device calls itself, kept to letters a list and a Live Link subject can show. */
 	FString CleanDeviceName(const FString& Name)
 	{
@@ -792,7 +827,7 @@ void URoscCamServer::HandleControl(const FString& Json)
 	bool bOk = false;
 	FText Message;
 	if (!HandleTakeControl(Action, *Control, bOk, Message) && !HandleCameraControl(Action, *Control, bOk, Message)
-		&& !HandleMotionControl(Action, *Control, bOk, Message))
+		&& !HandleMotionControl(Action, *Control, bOk, Message) && !HandlePositionControl(Action, *Control, bOk, Message))
 	{
 		Message = FText::Format(LOCTEXT("UnknownControl", "This editor does not know the control \"{0}\". Update Rosc."), FText::FromString(Action));
 	}
@@ -1147,6 +1182,64 @@ bool URoscCamServer::HandleMotionControl(const FString& Action, const FJsonObjec
 	else
 	{
 		return false;
+	}
+	return true;
+}
+
+bool URoscCamServer::HandlePositionControl(const FString& Action, const FJsonObject& Control, bool& bOk, FText& Message)
+{
+	static const TSet<FString> Actions = { TEXT("markPosition"), TEXT("remarkPosition"), TEXT("removePosition"), TEXT("goToPosition"), TEXT("moveTiming"), TEXT("bakeMove") };
+	if (!Actions.Contains(Action))
+	{
+		return false;
+	}
+	URoscOperatingSubsystem* Operating = URoscOperatingSubsystem::Get();
+	ARoscRig* Rig = Rosc::GripEditing::FindRig(Camera.Get());
+	int32 Index = 0;
+	if (Rig == nullptr)
+	{
+		Message = LOCTEXT("NoRig", "The camera is not on a support. Put it on one in the Grip tab.");
+	}
+	else if (Action == TEXT("markPosition"))
+	{
+		// While operated, the rig is where the device holds it.
+		Operating->EditOperatedRig(Rig, LOCTEXT("MarkPosition", "Mark Position"), [Rig] { Rosc::GripEditing::AddMark(Rig); });
+		bOk = true;
+	}
+	else if (Action == TEXT("bakeMove"))
+	{
+		if (const ULevelSequence* Sequence = Rosc::GripEditing::BakeMoveToSequencer(Rig, Message))
+		{
+			bOk = true;
+			Message = FText::Format(LOCTEXT("MoveBaked", "Move baked into {0}."), FText::FromString(Sequence->GetName()));
+		}
+	}
+	else if (ReadIndex(Control, TEXT("index"), Rig->Marks.Num(), Index, Message))
+	{
+		if (Action == TEXT("remarkPosition"))
+		{
+			Operating->EditOperatedRig(Rig, LOCTEXT("RemarkPosition", "Move Mark Here"), [Rig, Index] { Rosc::GripEditing::UpdateMark(Rig, Index); });
+			bOk = true;
+		}
+		else if (Action == TEXT("removePosition"))
+		{
+			Operating->EditOperatedRig(Rig, LOCTEXT("RemovePosition", "Remove Mark"), [Rig, Index] { Rosc::GripEditing::RemoveMark(Rig, Index); });
+			bOk = true;
+		}
+		else if (Action == TEXT("goToPosition"))
+		{
+			Operating->EditOperatedRig(Rig, LOCTEXT("GoToPosition", "Go to Mark"), [Rig, Index] { Rosc::GripEditing::GoToMark(Rig, Index); });
+			if (Operating->GetOperatedRig() == Rig)
+			{
+				// The device's hold now is the mark, so the operator carries on from it without a jump.
+				Operating->Zero();
+			}
+			bOk = true;
+		}
+		else
+		{
+			bOk = SetMoveTiming(*Operating, *Rig, Index, Control, Message);
+		}
 	}
 	return true;
 }
