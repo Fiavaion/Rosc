@@ -1,8 +1,8 @@
 // Copyright 2026 Fiavaion
 // SPDX-License-Identifier: Apache-2.0
 
-/// The connection to a Rosc editor: hello, pairing, then motion and controls out, picture and
-/// state in.
+/// The connection to a Rosc editor: hello, pairing, then motion and controls out, picture, state
+/// and catalogue in.
 library;
 
 import 'dart:async';
@@ -52,6 +52,9 @@ class EditorLink extends ChangeNotifier {
   String problem = '';
 
   CameraState state = const CameraState();
+
+  /// What the editor offers to choose from.
+  Catalogue catalogue = const Catalogue();
 
   /// The newest picture of the camera, apart from the rest so a frame redraws only the picture.
   final ValueNotifier<Uint8List?> picture = ValueNotifier(null);
@@ -117,6 +120,12 @@ class EditorLink extends ChangeNotifier {
         final json = message.json;
         if (json != null) {
           state = CameraState.fromJson(json);
+          notifyListeners();
+        }
+      case MessageType.catalogue:
+        final json = message.json;
+        if (json != null) {
+          catalogue = Catalogue.fromJson(json);
           notifyListeners();
         }
       case MessageType.picture:

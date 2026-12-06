@@ -1,13 +1,13 @@
 // Copyright 2026 Fiavaion
 // SPDX-License-Identifier: Apache-2.0
 
-/// The RoscCam protocol, version 1, as docs/rosccam-protocol.md in this repository describes it.
+/// The RoscCam protocol, version 2, as docs/rosccam-protocol.md in this repository describes it.
 library;
 
 import 'dart:convert';
 import 'dart:typed_data';
 
-const int protocolVersion = 1;
+const int protocolVersion = 2;
 const int discoveryPort = 47820;
 const int serverPort = 47821;
 const int maxMessageBytes = 8 * 1024 * 1024;
@@ -24,6 +24,7 @@ abstract final class MessageType {
   static const int control = 0x30;
   static const int state = 0x31;
   static const int result = 0x32;
+  static const int catalogue = 0x33;
 }
 
 /// A message: its length, its type and its body.
@@ -145,13 +146,31 @@ class CameraState {
     this.aspect = 0,
     this.marks = const [],
     this.warnings = const [],
+    this.cameraIndex = -1,
+    this.bodyId = '',
+    this.kitId = '',
+    this.lensIndex = -1,
+    this.zoom,
+    this.supportId = '',
+    this.damping = 0,
+    this.smoothing = -1,
+    this.stabilise = 0,
+    this.locks = const {},
+    this.style = -1,
+    this.intensity = 100,
+    this.take = 1,
+    this.positions = const [],
   });
 
   factory CameraState.fromJson(Map<String, Object?> json) {
     String text(String key) => json[key] is String ? json[key]! as String : '';
     bool flag(String key) => json[key] == true;
-    double number(String key) => json[key] is num ? (json[key]! as num).toDouble() : 0;
+    double number(String key, [double missing = 0]) => json[key] is num ? (json[key]! as num).toDouble() : missing;
+    int index(String key, [int missing = -1]) => json[key] is num ? (json[key]! as num).toInt() : missing;
     List<String> lines(String key) => json[key] is List ? (json[key]! as List).whereType<String>().toList() : const [];
+    final zoom = json['zoom'];
+    final locks = json['locks'];
+    final positions = json['positions'];
     return CameraState(
       camera: text('camera'),
       support: text('support'),
@@ -166,6 +185,20 @@ class CameraState {
       aspect: number('aspect'),
       marks: lines('marks'),
       warnings: lines('warnings'),
+      cameraIndex: index('cameraIndex'),
+      bodyId: text('bodyId'),
+      kitId: text('kitId'),
+      lensIndex: index('lensIndex'),
+      zoom: zoom is Map<String, Object?> ? Zoom.fromJson(zoom) : null,
+      supportId: text('supportId'),
+      damping: number('damping'),
+      smoothing: index('smoothing'),
+      stabilise: number('stabilise'),
+      locks: locks is Map<String, Object?> ? {for (final MapEntry(:key, :value) in locks.entries) if (value is bool) key: value} : const {},
+      style: index('style'),
+      intensity: number('intensity', 100),
+      take: index('take', 1),
+      positions: positions is List ? positions.whereType<Map<String, Object?>>().map(Position.fromJson).toList() : const [],
     );
   }
 
@@ -184,6 +217,115 @@ class CameraState {
   final double aspect;
   final List<String> marks;
   final List<String> warnings;
+
+  /// Indices into the [Catalogue]'s lists, −1 for none.
+  final int cameraIndex;
+  final int lensIndex;
+  final int smoothing;
+  final int style;
+
+  /// Ids from the [Catalogue], empty for none.
+  final String bodyId;
+  final String kitId;
+  final String supportId;
+
+  /// The zoom lens's focal lengths, null while the lens is not a zoom.
+  final Zoom? zoom;
+
+  /// In percent.
+  final double damping;
+  final double stabilise;
+  final double intensity;
+
+  /// The take's locks by axis: pan, tilt, roll and position.
+  final Map<String, bool> locks;
+  final int take;
+
+  /// The support's marks in order.
+  final List<Position> positions;
+}
+
+/// A zoom lens's focal lengths, in mm.
+class Zoom {
+  const Zoom({required this.widest, required this.longest, required this.now});
+
+  factory Zoom.fromJson(Map<String, Object?> json) {
+    double number(String key) => json[key] is num ? (json[key]! as num).toDouble() : 0;
+    return Zoom(widest: number('widest'), longest: number('longest'), now: number('now'));
+  }
+
+  final double widest;
+  final double longest;
+  final double now;
+}
+
+/// One of the support's marks, and how the support arrives at it from the one before.
+class Position {
+  const Position({this.label = '', this.seconds = 0, this.easeIn = 0, this.easeOut = 0});
+
+  factory Position.fromJson(Map<String, Object?> json) {
+    double number(String key) => json[key] is num ? (json[key]! as num).toDouble() : 0;
+    return Position(
+      label: json['label'] is String ? json['label']! as String : '',
+      seconds: number('seconds'),
+      easeIn: number('easeIn'),
+      easeOut: number('easeOut'),
+    );
+  }
+
+  final String label;
+  final double seconds;
+
+  /// In percent.
+  final double easeIn;
+  final double easeOut;
+}
+
+/// Something the app can choose by id: a camera body, a lens kit, a support.
+class Choice {
+  const Choice(this.id, this.name);
+  final String id;
+  final String name;
+}
+
+/// What the app can choose from (the Catalogue message).
+class Catalogue {
+  const Catalogue({
+    this.cameras = const [],
+    this.bodies = const [],
+    this.kits = const [],
+    this.lenses = const [],
+    this.supports = const [],
+    this.smoothings = const [],
+    this.styles = const [],
+  });
+
+  factory Catalogue.fromJson(Map<String, Object?> json) {
+    List<String> names(String key) => json[key] is List ? (json[key]! as List).whereType<String>().toList() : const [];
+    List<Choice> choices(String key) => json[key] is List
+        ? [
+            for (final entry in (json[key]! as List).whereType<Map<String, Object?>>())
+              if (entry['id'] is String && entry['name'] is String) Choice(entry['id']! as String, entry['name']! as String),
+          ]
+        : const [];
+    return Catalogue(
+      cameras: names('cameras'),
+      bodies: choices('bodies'),
+      kits: choices('kits'),
+      lenses: names('lenses'),
+      supports: choices('supports'),
+      smoothings: names('smoothings'),
+      styles: names('styles'),
+    );
+  }
+
+  final List<String> cameras;
+  final List<Choice> bodies;
+  final List<Choice> kits;
+  final List<String> lenses;
+  final List<Choice> supports;
+  final List<String> smoothings;
+  final List<String> styles;
 }
 
 /// The width and height a JPEG says it is, or null when the bytes are not a JPEG.

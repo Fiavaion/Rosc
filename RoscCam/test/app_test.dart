@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:rosccam/link.dart';
 import 'package:rosccam/main.dart';
+import 'package:rosccam/panels.dart';
 import 'package:rosccam/protocol.dart';
 import 'package:rosccam/screens.dart';
 
@@ -33,14 +34,97 @@ class FakeEditor {
   List<Map<String, Object?>?> get controls => sent.where((m) => m.type == MessageType.control).map((m) => m.json).toList();
 }
 
+/// What the editor offers, as the protocol's example has it, with a second body and kit.
+const Map<String, Object?> catalogueJson = {
+  'cameras': ['A Cam', 'B Cam'],
+  'bodies': [
+    {'id': 'arri-alexa-35', 'name': 'ARRI ALEXA 35'},
+    {'id': 'red-v-raptor', 'name': 'RED V-RAPTOR'},
+  ],
+  'kits': [
+    {'id': 'arri-signature-primes', 'name': 'ARRI Signature Primes'},
+    {'id': 'cooke-s4', 'name': 'Cooke S4/i'},
+  ],
+  'lenses': ['18 mm T1.8', '25 mm T1.8', '35 mm T1.8'],
+  'supports': [
+    {'id': '', 'name': 'No support'},
+    {'id': 'tripod-fluid-head', 'name': 'Tripod with fluid head'},
+  ],
+  'smoothings': ['Off', 'Light', 'Medium', 'Heavy'],
+  'styles': ['Locked off', 'Fluid head', 'Remote head', 'Steadicam', 'Handheld', 'Drone'],
+};
+
+/// Lays text out in Roboto, a phone's own font, from the Flutter SDK, so a test sees where a
+/// phone's text wraps: the test font's letters are as wide as they are high.
+Future<void> loadRoboto() async {
+  final artifacts = Platform.resolvedExecutable.substring(0, Platform.resolvedExecutable.indexOf('${Platform.pathSeparator}engine'));
+  final loader = FontLoader('Roboto');
+  for (final weight in ['regular', 'medium']) {
+    loader.addFont(File('$artifacts/material_fonts/roboto-$weight.ttf').readAsBytes().then(ByteData.sublistView));
+  }
+  await loader.load();
+}
+
+/// The camera screen of a small phone held sideways, paired with an editor that has sent the
+/// catalogue and [state].
+Future<(FakeEditor, RoscCamController)> pairedCamera(WidgetTester tester, Map<String, Object?> state) async {
+  await tester.runAsync(loadRoboto);
+  await tester.binding.setSurfaceSize(const Size(640, 360));
+  tester.binding.defaultBinaryMessenger.setMockStreamHandler(
+      const EventChannel('rosccam/rotation'), MockStreamHandler.inline(onListen: (_, sink) => sink.success([0.0, 0.0, 0.0, 1.0])));
+  final editor = FakeEditor();
+  final controller = RoscCamController();
+  await tester.pumpWidget(RoscCamApp(controller: controller));
+  controller.use(editor.link());
+  editor.say(MessageType.welcome, {'protocol': 2, 'editor': 'Rosc 0.1.0'});
+  editor.say(MessageType.paired, {'paired': true});
+  editor.say(MessageType.catalogue, catalogueJson);
+  editor.say(MessageType.state, state);
+  await tester.pumpAndSettle();
+  return (editor, controller);
+}
+
+Future<void> openPanel(WidgetTester tester, String department) async {
+  await tester.tap(find.widgetWithText(OutlinedButton, department));
+  await tester.pumpAndSettle();
+}
+
+/// Every control of the open panel is a target of 48 or more each way.
+void expectTargets(WidgetTester tester) {
+  final panel = find.byType(DepartmentPanel);
+  for (final control in [
+    ...find.descendant(of: panel, matching: find.bySubtype<ButtonStyleButton>()).evaluate(),
+    ...find.descendant(of: panel, matching: find.byType(IconButton)).evaluate(),
+    ...find.descendant(of: panel, matching: find.byType(ListTile)).evaluate(),
+  ]) {
+    final size = control.size!;
+    expect(size.width >= minTarget && size.height >= minTarget, isTrue, reason: '${control.widget} is $size');
+  }
+}
+
+/// Scrolls the open panel until [finder] is in view.
+Future<void> scrollTo(WidgetTester tester, Finder finder) async {
+  await tester.scrollUntilVisible(finder, 80, scrollable: find.descendant(of: find.byType(DepartmentPanel), matching: find.byType(Scrollable)));
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+}
+
+/// Disconnects, as the operator would, and tidies up.
+Future<void> finish(WidgetTester tester, FakeEditor editor, RoscCamController controller) async {
+  controller.disconnect();
+  await tester.pumpAndSettle();
+  controller.dispose();
+  unawaited(editor.incoming.close());
+}
+
 void main() {
   test('the link says hello, pairs, and only then sends motion and controls', () async {
     final editor = FakeEditor();
     final link = editor.link();
     expect(editor.sent.single.type, MessageType.hello);
-    expect(editor.sent.single.json, {'protocol': 1, 'device': 'Test phone', 'app': '0.1.0'});
+    expect(editor.sent.single.json, {'protocol': 2, 'device': 'Test phone', 'app': '0.1.0'});
 
-    editor.say(MessageType.welcome, {'protocol': 1, 'editor': 'Rosc 0.1.0'});
+    editor.say(MessageType.welcome, {'protocol': 2, 'editor': 'Rosc 0.1.0'});
     await pumpEventQueue();
     expect(link.editor, 'Rosc 0.1.0');
     expect(link.phase, LinkPhase.pairing);
@@ -61,6 +145,9 @@ void main() {
     await pumpEventQueue();
     expect(link.isPaired, isTrue);
     expect(link.state.camera, 'A Cam');
+    editor.say(MessageType.catalogue, catalogueJson);
+    await pumpEventQueue();
+    expect(link.catalogue.cameras, ['A Cam', 'B Cam']);
 
     link.control('lens', {'step': 1});
     expect(editor.controls.single, {'action': 'lens', 'step': 1});
@@ -83,7 +170,7 @@ void main() {
   test('an editor of another protocol is let go, saying which to update', () async {
     final editor = FakeEditor();
     final link = editor.link();
-    editor.say(MessageType.welcome, {'protocol': 2, 'editor': 'Rosc 0.3.0'});
+    editor.say(MessageType.welcome, {'protocol': 3, 'editor': 'Rosc 0.4.0'});
     await pumpEventQueue();
     expect(link.phase, LinkPhase.closed);
     expect(link.problem, contains('Update the older'));
@@ -117,7 +204,7 @@ void main() {
     expect(find.text('Editors on this network'), findsOneWidget);
 
     controller.use(editor.link());
-    editor.say(MessageType.welcome, {'protocol': 1, 'editor': 'Rosc 0.1.0'});
+    editor.say(MessageType.welcome, {'protocol': 2, 'editor': 'Rosc 0.1.0'});
     await tester.pumpAndSettle();
     expect(find.text('Pair with Rosc 0.1.0'), findsOneWidget);
     await tester.enterText(find.byType(TextField), '48a21x9');
@@ -166,6 +253,12 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(640, 360));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+    // With a phone's font and the longest status, the rail's controls fit without scrolling.
+    await tester.runAsync(loadRoboto);
+    editor.say(MessageType.state, {'camera': 'A Cam', 'support': 'Tripod with fluid head', 'operating': true, 'lens': '35 mm', 'tStop': 'T2.8', 'focus': '2.4 m'});
+    await tester.pumpAndSettle();
+    expect(find.text('Operating, but the editor hears no motion'), findsOneWidget);
+    expect(tester.getRect(find.byType(OutlinedButton).last).bottom, lessThanOrEqualTo(360));
     await tester.tap(find.byTooltip('Disconnect'));
     await tester.pumpAndSettle();
     expect(find.text('Editors on this network'), findsOneWidget);
@@ -173,4 +266,69 @@ void main() {
     // The link let go of the stream at Disconnect; closing it only tidies up.
     unawaited(editor.incoming.close());
   }, timeout: const Timeout(Duration(seconds: 60)));
+
+  testWidgets('the camera panel takes the place of the rail and chooses the camera, the body and the support', (tester) async {
+    final (editor, controller) = await pairedCamera(tester, {'cameraIndex': 0, 'bodyId': 'arri-alexa-35', 'supportId': ''});
+    await openPanel(tester, 'Camera');
+    expect(find.text('Operate'), findsNothing, reason: 'the panel is in the place of the rail');
+    expect(find.text('Waiting for the picture…'), findsOneWidget, reason: 'and the picture is still there');
+    expectTargets(tester);
+    expect(tester.widget<ListTile>(find.widgetWithText(ListTile, 'A Cam')).selected, isTrue);
+    expect(tester.widget<ListTile>(find.widgetWithText(ListTile, 'ARRI ALEXA 35')).selected, isTrue);
+
+    await tester.tap(find.text('A Cam'));
+    await tester.tap(find.text('B Cam'));
+    await tester.tap(find.text('RED V-RAPTOR'));
+    await scrollTo(tester, find.text('Tripod with fluid head'));
+    expect(tester.widget<ListTile>(find.widgetWithText(ListTile, 'No support')).selected, isTrue, reason: 'the empty id is no support');
+    await tester.tap(find.text('Tripod with fluid head'));
+    expect(editor.controls, [
+      {'action': 'camera', 'index': 1},
+      {'action': 'body', 'id': 'red-v-raptor'},
+      {'action': 'support', 'id': 'tripod-fluid-head'},
+    ], reason: 'the camera already chosen is not sent again');
+
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    expect(find.text('Operate'), findsOneWidget);
+    await finish(tester, editor, controller);
+  });
+
+  testWidgets('the lens panel chooses the kit and the lens, and sets a zoom once, when the drag ends', (tester) async {
+    final (editor, controller) = await pairedCamera(tester, {'kitId': 'arri-signature-primes', 'lensIndex': 2});
+    await openPanel(tester, 'Lens');
+    expectTargets(tester);
+    expect(find.byType(Slider), findsNothing, reason: 'a prime has no zoom');
+    await tester.tap(find.text('Cooke S4/i'));
+    await tester.tap(find.text('18 mm T1.8'));
+    expect(editor.controls, [
+      {'action': 'kit', 'id': 'cooke-s4'},
+      {'action': 'lens', 'index': 0},
+    ]);
+
+    final zoom = {
+      'kitId': 'arri-signature-primes', 'lensIndex': 2,
+      'zoom': {'widest': 24, 'longest': 70, 'now': 35},
+    };
+    editor.say(MessageType.state, zoom);
+    await tester.pumpAndSettle();
+    await scrollTo(tester, find.byType(Slider));
+    expect(find.text('35 mm'), findsOneWidget);
+    final drag = await tester.startGesture(tester.getCenter(find.byType(Slider)));
+    await tester.pump();
+    await drag.moveBy(const Offset(30, 0));
+    await tester.pump();
+    expect(editor.controls.where((c) => c?['action'] == 'zoom'), isEmpty, reason: 'nothing goes while the drag lasts');
+    expect(find.text('35 mm'), findsNothing, reason: 'the value dragged to shows');
+    await drag.up();
+    await tester.pumpAndSettle();
+    final sent = editor.controls.where((c) => c?['action'] == 'zoom').single!;
+    expect(sent['mm'], isA<int>());
+    expect(sent['mm']! as int, greaterThan(35));
+    expect(find.text('35 mm'), findsOneWidget, reason: 'afterwards, what the editor says');
+    editor.say(MessageType.state, {...zoom, 'zoom': {'widest': 24, 'longest': 70, 'now': sent['mm']}});
+    await tester.pumpAndSettle();
+    expect(find.text('${sent['mm']} mm'), findsOneWidget);
+    await finish(tester, editor, controller);
+  });
 }

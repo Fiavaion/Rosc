@@ -73,6 +73,53 @@ void main() {
     expect(CameraState.fromJson({'aspect': 'wide', 'marks': 3}).aspect, 0);
   });
 
+  test("protocol 2's state reads the camera, lens and support as indices and ids into the catalogue", () {
+    final state = CameraState.fromJson(jsonDecode('''{
+      "cameraIndex": 1, "bodyId": "arri-alexa-35", "kitId": "arri-signature-primes", "lensIndex": 2,
+      "zoom": { "widest": 24, "longest": 70, "now": 35 }, "supportId": "steadicam"
+    }''') as Map<String, Object?>);
+    expect(state.cameraIndex, 1);
+    expect(state.bodyId, 'arri-alexa-35');
+    expect(state.kitId, 'arri-signature-primes');
+    expect(state.lensIndex, 2);
+    expect([state.zoom?.widest, state.zoom?.longest, state.zoom?.now], [24, 70, 35]);
+    expect(state.supportId, 'steadicam');
+
+    const none = CameraState();
+    final missing = CameraState.fromJson({'zoom': 'wide', 'cameraIndex': 'one'});
+    for (final state in [none, missing]) {
+      expect([state.cameraIndex, state.lensIndex, state.smoothing, state.style], [-1, -1, -1, -1], reason: 'no index is none chosen');
+      expect(state.zoom, isNull, reason: 'not a zoom');
+      expect([state.bodyId, state.kitId, state.supportId], ['', '', '']);
+    }
+  });
+
+  test('the catalogue reads as the protocol shows it, and survives what it does not know', () {
+    final catalogue = Catalogue.fromJson(jsonDecode('''{
+      "cameras": ["A Cam", "B Cam"],
+      "bodies": [{ "id": "arri-alexa-35", "name": "ARRI ALEXA 35" }, { "id": 3 }],
+      "kits": [{ "id": "arri-signature-primes", "name": "ARRI Signature Primes" }],
+      "lenses": ["18 mm T1.8", "25 mm T1.8", "35 mm T1.8"],
+      "supports": [{ "id": "", "name": "No support" }, { "id": "tripod-fluid-head", "name": "Tripod with fluid head" }],
+      "smoothings": ["Off", "Light", "Medium", "Heavy"],
+      "styles": ["Locked off", "Fluid head", "Remote head", "Steadicam", "Handheld", "Drone"],
+      "newer": [1]
+    }''') as Map<String, Object?>);
+    expect(catalogue.cameras, ['A Cam', 'B Cam']);
+    expect(catalogue.bodies.single.id, 'arri-alexa-35', reason: 'an entry without an id and a name is let pass');
+    expect(catalogue.bodies.single.name, 'ARRI ALEXA 35');
+    expect(catalogue.kits.single.name, 'ARRI Signature Primes');
+    expect(catalogue.lenses, hasLength(3));
+    expect(catalogue.supports.map((s) => s.id), ['', 'tripod-fluid-head']);
+    expect(catalogue.smoothings, hasLength(4));
+    expect(catalogue.styles[3], 'Steadicam');
+
+    final empty = Catalogue.fromJson({'cameras': 'A Cam', 'bodies': [3]});
+    expect(empty.cameras, isEmpty);
+    expect(empty.bodies, isEmpty);
+    expect(empty.lenses, isEmpty);
+  });
+
   test("a JPEG's size is read from its header", () {
     final jpeg = Uint8List.fromList([
       0xFF, 0xD8, // start of image

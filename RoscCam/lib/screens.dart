@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import 'device.dart';
 import 'link.dart';
 import 'main.dart';
+import 'panels.dart';
 import 'protocol.dart';
 
 /// Every control is at least this tall and wide, the platforms' smallest comfortable target.
@@ -405,12 +406,22 @@ class WarningList extends StatelessWidget {
   }
 }
 
-/// The camera's state and the operator's controls, down the side of the picture. It fits a phone
-/// held sideways (360 high) without scrolling.
-class ControlRail extends StatelessWidget {
+/// The camera's state and the operator's controls, down the side of the picture, with a button
+/// for each department's panel. It fits a phone held sideways (360 high) without scrolling.
+class ControlRail extends StatefulWidget {
   const ControlRail({super.key, required this.link, required this.motion});
   final EditorLink link;
   final DeviceMotion motion;
+
+  @override
+  State<ControlRail> createState() => _ControlRailState();
+}
+
+class _ControlRailState extends State<ControlRail> {
+  /// The department whose panel is open, in the place of the rail's own controls.
+  Department? _open;
+
+  EditorLink get link => widget.link;
 
   /// Narrower side padding than a button's own, so two-word labels stay on one line.
   static final ButtonStyle _railStyle = _targetStyle.copyWith(padding: WidgetStateProperty.all(const EdgeInsets.symmetric(horizontal: 8)));
@@ -422,7 +433,7 @@ class ControlRail extends StatelessWidget {
   );
 
   Widget _button(String label, VoidCallback? onPressed, {bool primary = false}) {
-    final child = Text(label, textAlign: TextAlign.center, maxLines: 1);
+    final child = FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1));
     return primary
         ? FilledButton(style: _railStyle, onPressed: onPressed, child: child)
         : FilledButton.tonal(style: _railStyle, onPressed: onPressed, child: child);
@@ -438,6 +449,20 @@ class ControlRail extends StatelessWidget {
       onPressed: state.operating ? () => link.control('record') : null,
       icon: Icon(Icons.fiber_manual_record, color: state.operating ? Colors.redAccent : null),
       label: const Text('Record'),
+    );
+  }
+
+  Widget _departmentButton(Department department) {
+    return OutlinedButton(
+      style: _railStyle.copyWith(padding: WidgetStateProperty.all(const EdgeInsets.symmetric(horizontal: 2))),
+      onPressed: () => setState(() => _open = department),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(department.icon, size: 20),
+          FittedBox(fit: BoxFit.scaleDown, child: Text(department.label, maxLines: 1, style: const TextStyle(fontSize: 11))),
+        ],
+      ),
     );
   }
 
@@ -464,8 +489,16 @@ class ControlRail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = link.state;
+    final motion = widget.motion;
     final text = Theme.of(context).textTheme;
     final colors = Theme.of(context).colorScheme;
+    final open = _open;
+    if (open != null) {
+      return Material(
+        color: colors.surfaceContainer,
+        child: SafeArea(left: false, child: DepartmentPanel(department: open, link: link, onBack: () => setState(() => _open = null))),
+      );
+    }
     final String status;
     if (state.recording) {
       status = 'Recording ${state.takeSeconds.toStringAsFixed(1)} s';
@@ -480,7 +513,7 @@ class ControlRail extends StatelessWidget {
         left: false,
         // A list still, so a large text size scrolls rather than overflows.
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
           children: [
             Row(
               children: [
@@ -508,7 +541,7 @@ class ControlRail extends StatelessWidget {
             ),
             Text(motion.isPositionTracked ? 'Position tracked by AR' : 'Position not tracked: turning only', style: text.bodySmall),
             if (motion.problem.isNotEmpty) _Problem(motion.problem),
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             GridView(
               gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: 2,
@@ -523,12 +556,27 @@ class ControlRail extends StatelessWidget {
                 _button('Zero', state.operating ? () => link.control('zero') : null),
                 _recordButton(),
                 _button('Bake Take', state.hasTake && !state.recording ? () => link.control('bake') : null),
-                _button('Lens −', () => link.control('lens', {'step': -1})),
-                _button('Lens +', () => link.control('lens', {'step': 1})),
               ],
             ),
             const SizedBox(height: 6),
-            _button('Rack to Mark', state.marks.isEmpty ? null : () => _chooseMark(context)),
+            Row(
+              children: [
+                Expanded(flex: 3, child: _button('Lens −', () => link.control('lens', {'step': -1}))),
+                const SizedBox(width: 6),
+                Expanded(flex: 3, child: _button('Lens +', () => link.control('lens', {'step': 1}))),
+                const SizedBox(width: 6),
+                Expanded(flex: 5, child: _button('Rack to Mark', state.marks.isEmpty ? null : () => _chooseMark(context))),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                for (final department in Department.values) ...[
+                  if (department != Department.values.first) const SizedBox(width: 4),
+                  Expanded(child: _departmentButton(department)),
+                ],
+              ],
+            ),
           ],
         ),
       ),
